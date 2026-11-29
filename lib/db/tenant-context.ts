@@ -11,7 +11,21 @@ export type RequestContext = {
 /** Short-lived cookie for tenant bootstrap before a session exists. */
 export const BOOTSTRAP_TENANT_COOKIE = "__mt-bootstrap-tenant";
 
-const storage = new AsyncLocalStorage<RequestContext>();
+/**
+ * One AsyncLocalStorage per process, kept on globalThis like the bootstrap
+ * slot below. Turbopack can instantiate this module once per server chunk; a
+ * module-level instance then gives `runWithContext` (called from one chunk)
+ * and `getContext` (read by the Prisma guard in another) two different stores,
+ * so a binding is invisible to the guard. Pages hid this by falling back to the
+ * session cookie or host; Developer API requests must not fall back, so every
+ * /api/v1 call failed with TenantScopeError (500).
+ */
+const STORAGE_KEY = Symbol.for("prisma-lms.tenant-context-als");
+const storageGlobal = globalThis as typeof globalThis & {
+  [STORAGE_KEY]?: AsyncLocalStorage<RequestContext>;
+};
+const storage: AsyncLocalStorage<RequestContext> =
+  storageGlobal[STORAGE_KEY] ?? (storageGlobal[STORAGE_KEY] = new AsyncLocalStorage<RequestContext>());
 
 /**
  * Synchronous bootstrap slot for tenant-creation writes in the same request.

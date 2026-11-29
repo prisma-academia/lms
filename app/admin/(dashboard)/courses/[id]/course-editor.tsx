@@ -49,7 +49,11 @@ export function CourseEditor({
 
   // Key the content tab on the server data so a builder apply (which calls
   // router.refresh()) reseeds its local state with the newly created rows.
-  const lessonsKey = `${initial.lessons.length}:${initial.lessonGroups.length}`;
+  // Lessons only: a builder apply always adds lessons, while adding or removing
+  // a module from the Modules dialog already updates the tab's own state, and
+  // keying on the module count remounted the tab and shut the dialog after
+  // every module added.
+  const lessonsKey = String(initial.lessons.length);
 
   return (
     <div className="flex flex-col gap-5">

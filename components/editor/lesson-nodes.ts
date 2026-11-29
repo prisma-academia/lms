@@ -42,8 +42,12 @@ export const LessonContainer = Node.create({
   group: "block",
   content: "block+",
   defining: true,
-  // Ahead of DesignedBlock, which would otherwise claim every <aside>.
-  priority: 1100,
+  // No extension priority above the paragraph's (1000): the first node of the
+  // "block" group is what ProseMirror creates to fill an empty document, and a
+  // container whose content is "block+" filling itself recurses forever (an
+  // empty "Add lesson" editor crashed with "Maximum call stack size exceeded").
+  // Winning <aside> over DesignedBlock is the parse rule's job — its priority
+  // (110) already outranks DesignedBlock's rule (100).
 
   addAttributes() {
     return {

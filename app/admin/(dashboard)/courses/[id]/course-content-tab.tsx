@@ -26,6 +26,19 @@ const TYPE_LABELS: Record<LessonContentType, string> = {
   EXAM: "Exam",
 };
 
+/**
+ * AI-builder placeholders: a video lesson with no link, or a file lesson with
+ * no file. Learners get nothing to watch until an author edits them.
+ */
+function needsAttachment(lesson: LessonRow): boolean {
+  if (lesson.contentType === "VIDEO_URL") {
+    const url = lesson.contentJson.url;
+    return typeof url !== "string" || !url.trim();
+  }
+  if (lesson.contentType === "FILE") return !lesson.libraryItemId && !lesson.assetKey;
+  return false;
+}
+
 export function CourseContentTab({
   initial,
   canWrite,
@@ -143,8 +156,15 @@ export function CourseContentTab({
       accessorFn: (row) => TYPE_LABELS[row.contentType] ?? row.contentType,
       header: "Type",
       cell: (info) => (
-        <span className="whitespace-nowrap rounded-[8px] border-2 border-border bg-muted px-2 py-0.5 text-[11px] font-bold">
-          {info.getValue() as string}
+        <span className="flex flex-wrap items-center gap-1.5">
+          <span className="whitespace-nowrap rounded-[8px] border-2 border-border bg-muted px-2 py-0.5 text-[11px] font-bold">
+            {info.getValue() as string}
+          </span>
+          {needsAttachment(info.row.original) ? (
+            <span className="whitespace-nowrap text-[11px] font-bold text-destructive">
+              {info.row.original.contentType === "VIDEO_URL" ? "No video link" : "No file"}
+            </span>
+          ) : null}
         </span>
       ),
     },

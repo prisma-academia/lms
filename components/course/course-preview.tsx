@@ -82,6 +82,9 @@ function LessonBody({ lesson }: { lesson: PreviewLesson }) {
       // sees the real embed rather than the black box a raw <video> gave them.
       return <VideoLessonPlayer url={url} title={lesson.title} />;
     }
+    return (
+      <EmptyBody note="No video link is attached to this lesson yet — edit the lesson and paste a YouTube, Vimeo or video file link." />
+    );
   }
 
   if (lesson.contentType === "FILE") {

@@ -268,6 +268,14 @@ function LessonContent({
         <VideoLessonPlayer url={url} title={lesson.title} onProgress={gate.reportMedia} />
       );
     }
+    // The AI builder creates video lessons as placeholders with no link yet;
+    // say so rather than "No content", which reads as a broken player.
+    return (
+      <p className="text-sm font-medium text-muted-foreground">
+        The video for this lesson has not been added yet. Check back later, or ask your
+        instructor.
+      </p>
+    );
   }
 
   if (lesson.contentType === "FILE" && lesson.assetUrl) {
