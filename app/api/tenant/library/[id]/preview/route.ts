@@ -2,7 +2,8 @@ import { prisma } from "@/lib/db/client";
 import { requireTenantActor, PERMISSIONS } from "@/lib/auth/guards";
 import { ok } from "@/lib/api/respond";
 import { handleError, DomainError } from "@/lib/api/errors";
-import { createPresignedDownload, s3Configured } from "@/lib/storage/s3";
+import { s3Configured } from "@/lib/storage/s3";
+import { buildPlaybackUrls, PLAYBACK_ITEM_SELECT } from "@/lib/media/playback";
 
 /**
  * Admin-side playback payload, shaped exactly like the learner endpoint so the
@@ -14,10 +15,11 @@ import { createPresignedDownload, s3Configured } from "@/lib/storage/s3";
  * item, not whether its owner may look at it. Tenant scoping on the lookup is
  * what keeps this from being a cross-tenant read.
  *
- * The signed URL is short-lived for the same reason as the learner's: it is a
- * bearer token, and a leaked link should stop working quickly.
+ * URLs come from the same builder as the learner's (lib/media/playback.ts), so
+ * staff see exactly what learners will: the HLS ladder once processed, the
+ * processing state before that. `progressUrl` is null — a staff preview must
+ * not write learner watch progress.
  */
-const PREVIEW_TTL_SECONDS = 900;
 
 export async function GET(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -29,6 +31,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
       include: {
         folder: { select: { id: true, name: true } },
         tags: { include: { tag: { select: { id: true, name: true } } } },
+        tracks: PLAYBACK_ITEM_SELECT.tracks,
       },
     });
     if (!item) throw new DomainError(404, "not_found", "Library item not found.");
@@ -37,12 +40,11 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
       throw new DomainError(503, "storage_unconfigured", "Object storage is not configured.");
     }
 
-    const [playbackUrl, posterUrl] = await Promise.all([
-      createPresignedDownload(item.key, PREVIEW_TTL_SECONDS),
-      item.posterKey
-        ? createPresignedDownload(item.posterKey, PREVIEW_TTL_SECONDS)
-        : Promise.resolve(null),
-    ]);
+    const urls = await buildPlaybackUrls(item, {
+      canDownload: true,
+      refreshUrl: `/api/tenant/library/${item.id}/preview`,
+      progressUrl: null,
+    });
 
     return ok({
       item: {
@@ -65,9 +67,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
         createdAt: item.createdAt.toISOString(),
       },
       access: { state: "open", via: "admin", canDownload: true },
-      playbackUrl,
-      posterUrl,
-      expiresInSeconds: PREVIEW_TTL_SECONDS,
+      ...urls,
     });
   } catch (e) {
     return handleError(e);

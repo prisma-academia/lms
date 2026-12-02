@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export type MediaKeyActions = {
   togglePlay: () => void;
@@ -19,18 +19,30 @@ export type MediaKeyActions = {
  * Standard player keyboard shortcuts, bound to the player element.
  *
  * Ignores events while a text field is focused or a modifier is held, so
- * typing in a search box or hitting Ctrl+F never scrubs the video.
+ * typing in a search box or hitting Ctrl+F never scrubs the video. Arrow keys
+ * on a focused slider (the scrub bar) belong to the slider — handling them
+ * here too seeked twice per press.
+ *
+ * `actions` is read through a ref, so the listener is bound once rather than
+ * re-attached on every render (the player re-renders several times a second
+ * while playing).
  */
 export function useMediaKeys(
   ref: React.RefObject<HTMLElement | null>,
   actions: MediaKeyActions,
   enabled = true
 ) {
+  const actionsRef = useRef(actions);
+  useEffect(() => {
+    actionsRef.current = actions;
+  });
+
   useEffect(() => {
     const el = ref.current;
     if (!el || !enabled) return;
 
     function onKeyDown(e: KeyboardEvent) {
+      const actions = actionsRef.current;
       const target = e.target as HTMLElement | null;
       if (
         target instanceof HTMLInputElement ||
@@ -41,6 +53,9 @@ export function useMediaKeys(
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.startsWith("Arrow") && target?.closest('[role="slider"]')) return;
+      // Buttons and menu items inside the player keep Space/Enter for themselves.
+      if ((e.key === " " || e.key === "Enter") && target?.closest("button, [role='menuitemradio']")) return;
 
       const k = e.key;
       // Digits seek to N x 10% of the duration.
@@ -115,5 +130,5 @@ export function useMediaKeys(
 
     el.addEventListener("keydown", onKeyDown);
     return () => el.removeEventListener("keydown", onKeyDown);
-  }, [ref, actions, enabled]);
+  }, [ref, enabled]);
 }

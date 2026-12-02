@@ -46,11 +46,18 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [manager]);
 
-  // Pause on connection loss rather than burning the retry budget offline.
+  // Pause on connection loss rather than burning the retry budget offline, and
+  // pick up again when it returns. Only what the offline handler paused
+  // resumes — an upload the user paused stays paused.
   useEffect(() => {
-    const onOffline = () => manager.pauseAll();
+    const onOffline = () => manager.pauseForOffline();
+    const onOnline = () => manager.resumeAfterOffline();
     window.addEventListener("offline", onOffline);
-    return () => window.removeEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
   }, [manager]);
 
   return (

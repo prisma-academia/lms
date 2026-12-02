@@ -5,7 +5,7 @@ import { Icon } from "@/components/icon";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/media/format";
 import { Waveform } from "./waveform";
-import { usePlaybackProgress, shouldOfferResume } from "../use-playback-progress";
+import { useWatchTracker, shouldOfferResume } from "../use-watch-tracker";
 import { displayTitle, type MediaPayload } from "../types";
 
 const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -13,10 +13,13 @@ const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
 export function AudioPlayer({
   payload,
   onWatchedFraction,
+  onUnavailable,
 }: {
   payload: MediaPayload;
-  /** 0..1 of the asset listened to. Optional — only the lesson gate passes it. */
+  /** Server-confirmed listened share, 0..1. Only the lesson gate passes it. */
   onWatchedFraction?: (fraction: number) => void;
+  /** The file cannot be played at all. */
+  onUnavailable?: () => void;
 }) {
   const { item, playbackUrl, posterUrl, progress } = payload;
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -25,8 +28,13 @@ export function AudioPlayer({
   const [duration, setDuration] = useState(item.durationSeconds ?? 0);
   const [rate, setRate] = useState(1);
   const [resumeAt, setResumeAt] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  const { report, flush } = usePlaybackProgress(item.id, !!playbackUrl);
+  // Same watched-range tracking as video: listening, not scrubbing, counts.
+  const tracker = useWatchTracker({
+    progressUrl: payload.progressUrl ?? null,
+    onState: (s) => onWatchedFraction?.(s.completed ? 1 : s.coveredFraction),
+  });
 
   const toggle = useCallback(() => {
     const a = audioRef.current;
@@ -74,16 +82,53 @@ export function AudioPlayer({
 
   if (!playbackUrl) return null;
 
+  if (failed) {
+    return (
+      <div role="status" className="flex flex-col items-start gap-2 rounded-[14px] border-2 border-border bg-card p-4 shadow-sm">
+        <p className="flex items-center gap-2 text-sm font-bold">
+          <Icon name="alert-triangle" className="size-4" /> This audio couldn&apos;t be played.
+        </p>
+        <p className="text-sm text-muted-foreground">The link may have expired, or your browser can&apos;t play this format.</p>
+        <span className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex min-h-10 items-center gap-2 rounded-[8px] bg-primary px-3 text-sm font-bold text-primary-foreground"
+          >
+            <Icon name="refresh" className="size-4" /> Reload
+          </button>
+          {payload.downloadUrl ? (
+            <a href={payload.downloadUrl} className="inline-flex min-h-10 items-center gap-2 rounded-[8px] border-2 border-border px-3 text-sm font-bold">
+              <Icon name="download" className="size-4" /> Download
+            </a>
+          ) : null}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-[14px] border-2 border-border bg-card p-4 shadow-sm">
       <audio
         ref={audioRef}
         src={playbackUrl}
         preload="metadata"
-        onPlay={() => setPlaying(true)}
-        onPause={() => {
+        onPlay={(e) => {
+          setPlaying(true);
+          const a = e.currentTarget;
+          tracker.onTime(a.currentTime, true, a.playbackRate, a.duration);
+        }}
+        onPause={(e) => {
           setPlaying(false);
-          flush();
+          const a = e.currentTarget;
+          tracker.onTime(a.currentTime, false, a.playbackRate, a.duration);
+          tracker.flush();
+        }}
+        onSeeking={() => tracker.onSeek()}
+        onError={() => {
+          setFailed(true);
+          tracker.markUnavailable();
+          onUnavailable?.();
         }}
         onLoadedMetadata={(e) => {
           const a = e.currentTarget;
@@ -94,15 +139,15 @@ export function AudioPlayer({
           }
         }}
         onTimeUpdate={(e) => {
-          setTime(e.currentTarget.currentTime);
-          report(e.currentTarget.currentTime, e.currentTarget.duration || 0);
-          const total = e.currentTarget.duration || item.durationSeconds || 0;
-          if (total > 0) onWatchedFraction?.(e.currentTarget.currentTime / total);
+          const a = e.currentTarget;
+          setTime(a.currentTime);
+          tracker.onTime(a.currentTime, !a.paused && !a.seeking, a.playbackRate, a.duration);
         }}
-        onEnded={() => {
+        onEnded={(e) => {
           setPlaying(false);
-          flush({ completed: true });
-          onWatchedFraction?.(1);
+          const a = e.currentTarget;
+          tracker.onTime(a.currentTime, false, a.playbackRate, a.duration);
+          tracker.flush();
         }}
       />
 

@@ -43,8 +43,8 @@ export function VideoUrlPreview({ url }: { url: string }) {
         <span className="font-semibold text-foreground">{embed.label}</span>
         {embed.startSeconds > 0 ? ` · starts at ${embed.startSeconds}s` : ""}
         {embed.hasProgressSignal
-          ? " · playback is tracked, so watching it can unlock completion"
-          : " · playback cannot be tracked here, so completion falls back to the on-page timer"}
+          ? " · playback is tracked: learners complete it by watching about 90% (skipping ahead doesn't count)"
+          : " · playback cannot be tracked, so completion falls back to the on-page timer"}
       </p>
     </div>
   );

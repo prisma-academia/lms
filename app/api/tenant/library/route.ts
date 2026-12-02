@@ -8,6 +8,7 @@ import { requireCsrf } from "@/lib/api/csrf-guard";
 import { parsePagination, buildPageMeta } from "@/lib/api/pagination";
 import { recordStorageDelta, validateTenantAssetKey } from "@/lib/storage/quota";
 import { s3Configured } from "@/lib/storage/s3";
+import { thumbUrlFor } from "@/lib/media/thumb-url";
 import { mediaKindForContentType } from "@/lib/media/kind";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import type { MediaKind } from "@/lib/generated/prisma/enums";
@@ -26,9 +27,12 @@ function serialize(r: any) {
   return {
     ...r,
     sizeBytes: Number(r.sizeBytes),
+    derivedBytes: Number(r.derivedBytes ?? 0),
     // A stable thumb route, not a signed URL: signed URLs expire, and baking
     // hundreds of them into a response makes them uncacheable and short-lived.
-    thumbUrl: s3Configured() ? `/api/tenant/library/${r.id}/thumb` : null,
+    // Versioned by processing time, so a poster made after upload replaces the
+    // cached "no thumbnail" answer.
+    thumbUrl: s3Configured() ? thumbUrlFor(r.id, r.processedAt) : null,
   };
 }
 
@@ -52,9 +56,12 @@ export async function GET(request: Request) {
     const tagIds = sp.getAll("tagId").filter(Boolean);
     const visibility = sp.get("visibility");
     const sort = (sp.get("sort") ?? "recent") as keyof typeof SORTS;
+    // Exact lookup (pickers showing the current choice), capped.
+    const ids = (sp.get("ids") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 100);
 
     const where: Prisma.LibraryItemWhereInput = {
       tenantId: actor.tenantId,
+      ...(ids.length > 0 ? { id: { in: ids } } : {}),
       ...(folderId === "none" ? { folderId: null } : folderId ? { folderId } : {}),
       ...(kind && kind !== "all" ? { mediaKind: kind as MediaKind } : {}),
       ...(q

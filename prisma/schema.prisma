@@ -315,6 +315,37 @@ enum UploadSessionStatus {
   EXPIRED
 }
 
+/// Where a library item stands in the media-worker pipeline. NONE for kinds
+/// that are never processed (PDF, images, documents) and for items uploaded
+/// before the pipeline existed, until they are backfilled.
+enum MediaProcessingStatus {
+  NONE
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+}
+
+/// VIDEO_HLS: probe, poster and the adaptive HLS ladder.
+/// AUDIO_PROBE: duration and waveform peaks only.
+enum MediaJobKind {
+  VIDEO_HLS
+  AUDIO_PROBE
+}
+
+enum MediaJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum MediaTrackKind {
+  SUBTITLES
+  CAPTIONS
+}
+
 /// Who a library grant is issued to.
 enum GrantSubjectType {
   ALL_CLIENTS
@@ -684,6 +715,20 @@ model LessonProgress {
   /// First open. The dwell clock the completion gate measures against.
   startedAt    DateTime?
   completedAt  DateTime?
+
+  // --- VIDEO_URL lessons (YouTube / Vimeo / direct file). FILE lessons keep
+  // their watch state on LibraryProgress, shared with the library page. ---
+  positionSeconds      Int       @default(0)
+  /// Merged [[start, end], ...] seconds actually played (lib/media/watch-ranges.ts).
+  watchedRangesJson    Json?
+  watchedSeconds       Int       @default(0)
+  /// As reported by the provider's player on first play, clamped server-side.
+  mediaDurationSeconds Int?
+  /// False once the player said it cannot report progress (embed blocked,
+  /// API failed): completion then falls back to the dwell clock.
+  mediaSignal          Boolean   @default(true)
+  /// When the last watch report landed; bounds how much the next may add.
+  mediaUpdatedAt       DateTime?
 
   @@unique([enrollmentId, lessonId])
   @@index([tenantId])
@@ -1495,6 +1540,20 @@ model LibraryItem {
   /// and decode the whole file just to draw a waveform.
   peaksJson        Json?
 
+  // --- media-worker output (see services/media-worker) ---
+  processingStatus   MediaProcessingStatus @default(NONE)
+  /// 0..100 while PROCESSING; null otherwise.
+  processingProgress Int?
+  /// Human-readable reason for FAILED, shown to staff.
+  processingError    String?
+  processedAt        DateTime?
+  /// HLS master playlist. Never served directly: the stream route rewrites it.
+  hlsMasterKey       String?
+  /// [{ name: "720p", height, bandwidth, playlistKey }]
+  renditionsJson     Json?
+  /// Bytes the worker wrote (HLS ladder + poster), counted toward quota.
+  derivedBytes       BigInt                @default(0)
+
   // --- visibility / commerce ---
   /// Access is `isPublic OR entitlement OR grant`. `isFree`/`priceCents` do NOT
   /// gate a grant — they only decide whether an inaccessible item shows a
@@ -1511,6 +1570,8 @@ model LibraryItem {
   progress     LibraryProgress[]
   upload       LibraryUpload?
   lessons      Lesson[]
+  tracks       LibraryItemTrack[]
+  mediaJobs    MediaJob[]
 
   // `key` is unique per tenant, not globally: a global unique lets one tenant's
   // insert fail on another tenant's key and leaks key existence across tenants.
@@ -1572,6 +1633,56 @@ model LibraryUploadPart {
   createdAt  DateTime      @default(now())
 
   @@unique([uploadId, partNumber])
+  @@index([tenantId])
+}
+
+/// A unit of work for the media-worker service. The worker never touches the
+/// database: it claims, heartbeats and reports through /api/internal/media,
+/// and the app applies the result. Claiming is an optimistic lease
+/// (`lockedUntil`), the same pattern as WebhookDelivery, so any number of
+/// worker replicas can poll safely.
+model MediaJob {
+  id            String         @id @default(cuid())
+  tenantId      String
+  itemId        String
+  item          LibraryItem    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  kind          MediaJobKind
+  status        MediaJobStatus @default(QUEUED)
+  /// Attempts started so far (incremented on claim).
+  attempt       Int            @default(0)
+  maxAttempts   Int            @default(3)
+  nextAttemptAt DateTime       @default(now())
+  /// Lease: a RUNNING job whose lease lapsed is claimable again.
+  lockedUntil   DateTime?
+  workerId      String?
+  progress      Int?
+  lastError     String?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([itemId])
+  @@index([tenantId])
+}
+
+/// A subtitle/caption sidecar (WebVTT) for a library video. SRT uploads are
+/// converted to VTT when attached, so the player only ever sees VTT.
+model LibraryItemTrack {
+  id        String         @id @default(cuid())
+  tenantId  String
+  itemId    String
+  item      LibraryItem    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  kind      MediaTrackKind @default(SUBTITLES)
+  /// BCP 47 tag, e.g. "en", "fr", "pt-BR".
+  lang      String
+  label     String
+  key       String
+  isDefault Boolean        @default(false)
+  createdAt DateTime       @default(now())
+
+  @@index([itemId])
   @@index([tenantId])
 }
 
@@ -1679,6 +1790,9 @@ model LibraryProgress {
   completed       Boolean     @default(false)
   lastViewedAt    DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
+  /// Merged [[start, end], ...] seconds actually played (lib/media/watch-ranges.ts).
+  watchedRangesJson Json?
+  watchedSeconds    Int       @default(0)
 
   @@unique([itemId, clientId])
   @@index([tenantId, clientId, lastViewedAt])

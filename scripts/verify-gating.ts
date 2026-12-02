@@ -13,6 +13,7 @@ import { requiredDwellSeconds, mediaWatched } from "../lib/courses/content-gate"
 import { scoreAttempt, gradeObjective, type ScorableQuestion } from "../lib/assessments/scoring";
 import { rubricFraction, type EssayRubric, type EssayGrade } from "../lib/schemas/essay-grading";
 import { parseVideoUrl } from "../lib/media/video-embed";
+import { lessonRequiresWatch } from "../lib/media/media-gate";
 import {
   attemptPasses,
   effectivePassMark,
@@ -147,10 +148,59 @@ check(
 /* Media progress                                                              */
 /* -------------------------------------------------------------------------- */
 
-check("95% of the way through counts as watched", mediaWatched(95, 100, false), true);
-check("94% does not", mediaWatched(94, 100, false), false);
-check("an explicit completed flag wins", mediaWatched(0, 100, true), true);
+// mediaWatched now takes GENUINELY WATCHED seconds (merged ranges), not the
+// playhead — see scripts/verify-watch-ranges.ts for how those are built.
+check("90% genuinely watched counts as watched", mediaWatched(90, 100, false), true);
+check("89% does not", mediaWatched(89, 100, false), false);
+check("a server-derived completed flag wins (and legacy rows stay credited)", mediaWatched(0, 100, true), true);
 check("unknown duration cannot satisfy the gate", mediaWatched(999, null, false), false);
+
+const videoItem = (over: Record<string, unknown> = {}) => ({
+  mediaKind: "VIDEO",
+  contentType: "video/mp4",
+  name: "clip.mp4",
+  processingStatus: "NONE",
+  hlsMasterKey: null,
+  ...over,
+});
+check(
+  "watch gate: FILE mp4 plays progressively, so it must be watched",
+  lessonRequiresWatch({ contentType: "FILE", contentJson: {}, libraryItem: videoItem(), signal: true }),
+  true
+);
+check(
+  "watch gate: an .mkv still processing has nothing to watch yet → dwell only",
+  lessonRequiresWatch({
+    contentType: "FILE",
+    contentJson: {},
+    libraryItem: videoItem({ contentType: "video/x-matroska", name: "a.mkv", processingStatus: "PROCESSING" }),
+    signal: true,
+  }),
+  false
+);
+check(
+  "watch gate: the same .mkv once its HLS ladder is READY must be watched",
+  lessonRequiresWatch({
+    contentType: "FILE",
+    contentJson: {},
+    libraryItem: videoItem({ contentType: "video/x-matroska", name: "a.mkv", processingStatus: "READY", hlsMasterKey: "k" }),
+    signal: true,
+  }),
+  true
+);
+check(
+  "watch gate: a player that reported no signal drops the requirement (no stranded learner)",
+  lessonRequiresWatch({ contentType: "FILE", contentJson: {}, libraryItem: videoItem(), signal: false }),
+  false
+);
+check(
+  "watch gate: PDFs and VIDEO_URL without a link never require watching",
+  [
+    lessonRequiresWatch({ contentType: "FILE", contentJson: {}, libraryItem: { mediaKind: "PDF", contentType: "application/pdf", name: "a.pdf", processingStatus: "NONE" }, signal: true }),
+    lessonRequiresWatch({ contentType: "VIDEO_URL", contentJson: {}, libraryItem: null, signal: true }),
+  ],
+  [false, false]
+);
 
 /* -------------------------------------------------------------------------- */
 /* Scoring                                                                     */
@@ -361,16 +411,36 @@ check(
   [90, 90, 3723, 0]
 );
 
-// No Vimeo player API is loaded, so nothing can observe playback. Claiming a
-// progress signal there would gate completion on an event that never arrives.
+// Vimeo is observed through its postMessage player protocol; if the player
+// never answers, the lesson player reports "no signal" and dwell takes over.
 check(
-  "only providers we can observe claim a progress signal",
+  "providers with an observable player claim a progress signal",
   [
     parseVideoUrl(`https://youtu.be/${VID}`)?.hasProgressSignal,
     parseVideoUrl("https://vimeo.com/123456789")?.hasProgressSignal,
     parseVideoUrl("https://cdn.example.com/lesson.mp4")?.hasProgressSignal,
   ],
-  [true, false, true]
+  [true, true, true]
+);
+
+check(
+  "Vimeo: the start time is a #t fragment, unlisted hashes are kept",
+  [
+    parseVideoUrl("https://vimeo.com/123456789?t=90")?.src,
+    parseVideoUrl("https://vimeo.com/123456789/abcdef1234")?.src,
+    parseVideoUrl("https://player.vimeo.com/video/123456789?h=abcdef1234")?.hash,
+  ],
+  [
+    "https://player.vimeo.com/video/123456789?playsinline=1&dnt=1#t=90s",
+    "https://player.vimeo.com/video/123456789?playsinline=1&dnt=1&h=abcdef1234",
+    "abcdef1234",
+  ]
+);
+
+check(
+  "YouTube embeds play inline on iPhone",
+  new URL(parseVideoUrl(`https://youtu.be/${VID}`)!.src).searchParams.get("playsinline"),
+  "1"
 );
 
 // Rejection must be total: a URL that falls through to a raw <video> is exactly

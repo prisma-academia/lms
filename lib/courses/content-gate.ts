@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { lessonContentTypeSchema } from "@/lib/schemas/course-builder";
 import { lessonPlainText, wordCount } from "@/lib/courses/lesson-text";
+import { WATCH_COMPLETE_FRACTION, isWatched } from "@/lib/media/watch-ranges";
 
 /**
  * How long a learner must have had a lesson open before "Mark complete" is
@@ -8,13 +9,14 @@ import { lessonPlainText, wordCount } from "@/lib/courses/lesson-text";
  *
  * WHAT IS AND ISN'T REAL — read before extending this:
  *
- * Scroll depth cannot be proven server-side. Neither can VIDEO_URL playback
- * (a raw <video src> writes no server record). Those gates exist to stop an
- * honest learner from clicking through, and nothing more. The only signals the
- * server actually verifies are: lesson ORDER (from the LessonProgress set),
- * DWELL (from `LessonProgress.startedAt`, written by a separate request), the
- * QUIZ 100% rule (from QuizAttempt rows), and FILE media progress (from
- * LibraryProgress, written by an independent endpoint).
+ * Scroll depth cannot be proven server-side; that gate exists to stop an honest
+ * learner from clicking through, and nothing more. What the server does verify:
+ * lesson ORDER (from the LessonProgress set), DWELL (from
+ * `LessonProgress.startedAt`, written by a separate request), the QUIZ pass
+ * rule (from QuizAttempt rows), and WATCHED MEDIA — the share of the video
+ * genuinely played, merged server-side from the player's watch reports and
+ * rate-bounded against server time (lib/media/watch-ranges.ts). Which lessons
+ * need watching is decided by lib/media/media-gate.ts on both sides.
  *
  * Therefore: do NOT add a `viewed: true` flag to the complete request. A
  * boolean the client sets is worth exactly nothing, and shipping one invites
@@ -40,8 +42,8 @@ export type GateableLesson = {
   requireDwell?: boolean | null;
 };
 
-/** Fraction of a media asset that counts as "watched to the end". */
-export const MEDIA_COMPLETE_FRACTION = 0.95;
+/** Share of a media asset that must be genuinely watched. */
+export const MEDIA_COMPLETE_FRACTION = WATCH_COMPLETE_FRACTION;
 
 const MIN_DWELL_SECONDS = 15;
 const MAX_TEXT_DWELL_SECONDS = 180;
@@ -81,13 +83,16 @@ export function requiredDwellSeconds(lesson: GateableLesson): number {
   }
 }
 
-/** Whether a saved playback position counts as having reached the end. */
+/**
+ * Whether saved progress counts as watched. `completed` is itself derived
+ * server-side from watched ranges (and legacy rows stay credited: completion
+ * is monotonic). A position alone proves nothing — seeking to the end is free.
+ */
 export function mediaWatched(
-  positionSeconds: number,
+  watchedSeconds: number,
   durationSeconds: number | null,
   completed: boolean
 ): boolean {
   if (completed) return true;
-  if (!durationSeconds || durationSeconds <= 0) return false;
-  return positionSeconds >= durationSeconds * MEDIA_COMPLETE_FRACTION;
+  return isWatched(watchedSeconds, durationSeconds);
 }

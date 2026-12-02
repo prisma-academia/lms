@@ -1,0 +1,22 @@
+{
+  "name": "media-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Stateless media-processing worker for the LMS: video to HLS, audio probe. See docs/media-pipeline.md.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "cli": "node src/cli.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1047.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3"
+  }
+}

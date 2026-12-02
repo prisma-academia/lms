@@ -61,6 +61,10 @@ export const STRICT_SCOPED: ReadonlySet<string> = new Set([
   "LibraryEntitlement",
   "LibraryPayment",
   "LibraryProgress",
+  // Media pipeline. The internal worker routes claim jobs through rawPrisma
+  // (no tenant yet), then apply each result inside that job's tenant context.
+  "MediaJob",
+  "LibraryItemTrack",
   "ProgrammeEnrollment",
   "SitePage",
   "SiteLayout",

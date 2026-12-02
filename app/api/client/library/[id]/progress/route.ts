@@ -1,22 +1,23 @@
-import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { requireClientActor } from "@/lib/auth/guards";
 import { ok } from "@/lib/api/respond";
 import { handleError, DomainError } from "@/lib/api/errors";
 import { requireCsrfHeaderOrBody } from "@/lib/api/csrf-guard";
 import { resolveItemAccess } from "@/lib/library/access";
+import { WatchReportBody, recordLibraryWatch } from "@/lib/media/progress";
 
-const Body = z.object({
-  positionSeconds: z.number().int().min(0),
-  completed: z.boolean().optional(),
-  /** Only used by sendBeacon, which cannot set the x-csrf-token header. */
-  csrfToken: z.string().optional(),
-});
-
-export async function PUT(request: Request, ctx: { params: Promise<{ id: string }> }) {
+/**
+ * Watch reports from the learner library's player. Progress merges watched
+ * ranges server-side (lib/media/progress.ts); the client can no longer simply
+ * declare an item completed.
+ *
+ * PUT from the player; POST is accepted too because unload-time reports may
+ * arrive as beacons, which can only POST (they used to 405 here).
+ */
+async function handle(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const body = Body.parse(await request.json());
-    await requireCsrfHeaderOrBody(request, body.csrfToken);
+    const report = WatchReportBody.parse(await request.json());
+    await requireCsrfHeaderOrBody(request, report.csrfToken);
     const actor = await requireClientActor();
     const { id } = await ctx.params;
 
@@ -25,25 +26,21 @@ export async function PUT(request: Request, ctx: { params: Promise<{ id: string 
     const access = await resolveItemAccess(actor, id);
     if (!access.allowed) throw new DomainError(403, "not_entitled", "You do not have access to this item.");
 
-    await prisma.libraryProgress.upsert({
-      where: { itemId_clientId: { itemId: id, clientId: actor.clientId } },
-      create: {
-        tenantId: actor.tenantId,
-        itemId: id,
-        clientId: actor.clientId,
-        positionSeconds: body.positionSeconds,
-        completed: body.completed ?? false,
-        lastViewedAt: new Date(),
-      },
-      update: {
-        positionSeconds: body.positionSeconds,
-        ...(body.completed !== undefined ? { completed: body.completed } : {}),
-        lastViewedAt: new Date(),
-      },
-    });
+    const item = await prisma.libraryItem.findFirst({ where: { id }, select: { durationSeconds: true } });
+    if (!item) throw new DomainError(404, "not_found", "That item is not available.");
 
-    return ok({ saved: true });
+    const state = await recordLibraryWatch({
+      tenantId: actor.tenantId,
+      clientId: actor.clientId,
+      itemId: id,
+      itemDurationSeconds: item.durationSeconds,
+      report,
+    });
+    return ok(state);
   } catch (e) {
     return handleError(e);
   }
 }
+
+export const PUT = handle;
+export const POST = handle;

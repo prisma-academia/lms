@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Icon, type IconName } from "@/components/icon";
 import { sanitizeHtmlWithStyles } from "@/lib/content/sanitize-html";
 import { VideoLessonPlayer } from "@/components/lesson/video-lesson-player";
+import { MediaViewer } from "@/components/media/media-viewer";
+import type { MediaPayload } from "@/components/media/types";
 import { renderLessonText } from "@/lib/courses/render-lesson-text";
 import type { GateContentType } from "@/lib/courses/content-gate";
 
@@ -27,6 +29,10 @@ export type PreviewLesson = {
   assetUrl: string | null;
   mediaKind: string | null;
   fileName: string | null;
+  /** Video/audio FILE lessons: the same payload (signed URLs, HLS) learners get. */
+  media: MediaPayload | null;
+  /** How the watch requirement applies to this lesson, for the gate summary. */
+  watchNote: string | null;
 };
 
 const TYPE_META: Record<GateContentType, { icon: IconName; label: string }> = {
@@ -49,12 +55,13 @@ function lessonText(lesson: PreviewLesson): string | null {
 /** How the completion gate will read to a learner on this lesson. */
 function gateSummary(lesson: PreviewLesson): string {
   if (lesson.contentType === "QUIZ") return "Unlocks on passing the quiz";
+  const watch = lesson.watchNote ? ` · ${lesson.watchNote}` : "";
   if (!lesson.requireDwell || lesson.requiredSeconds === 0) {
-    return "No timer — completes as soon as the content is consumed";
+    return `No timer — completes as soon as the content is consumed${watch}`;
   }
   const seconds = lesson.requiredSeconds;
   const label = seconds >= 60 ? `${Math.round(seconds / 60)} min` : `${seconds}s`;
-  return `Minimum ${label} on the page`;
+  return `Minimum ${label} on the page${watch}`;
 }
 
 function LessonBody({ lesson }: { lesson: PreviewLesson }) {
@@ -88,6 +95,10 @@ function LessonBody({ lesson }: { lesson: PreviewLesson }) {
   }
 
   if (lesson.contentType === "FILE") {
+    if (lesson.media) {
+      // The learner's player (HLS, processing state, captions), without progress.
+      return <MediaViewer payload={lesson.media} />;
+    }
     if (!lesson.assetUrl) {
       return (
         <EmptyBody note="No file is attached to this lesson yet — learners would see nothing here." />

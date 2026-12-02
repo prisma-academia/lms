@@ -28,6 +28,7 @@ import {
   type LessonRow,
 } from "./course-types";
 import { ExamLessonPicker } from "./exam-lesson-picker";
+import { LibraryItemPicker } from "@/components/library/library-item-picker";
 
 /**
  * What the timer actually does for this content type, in the author's terms.
@@ -113,6 +114,14 @@ function LessonForm({
         ? libraryItems.find((i) => i.key === lesson.assetKey)?.id ?? ""
         : "")
   );
+  // FILE lessons: learners may save the file. Off by default for video/audio
+  // (watched in place); documents are always downloadable — see
+  // lessonAllowsDownload.
+  const [allowDownload, setAllowDownload] = useState(
+    lesson?.contentType === "FILE" && lesson.contentJson.allowDownload === true
+  );
+  const [pickedKind, setPickedKind] = useState<string | null>(null);
+  const [pickedProcessing, setPickedProcessing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -127,7 +136,6 @@ function LessonForm({
 
   const groupOptions = groups.map((g) => ({ value: g.id, label: g.title }));
   const quizOptions = quizzes.map((q) => ({ value: q.id, label: q.title }));
-  const libraryOptions = libraryItems.map((r) => ({ value: r.id, label: r.name }));
   const aiCapable = type === "TEXT" || type === "HTML";
 
   async function generateWithAi() {
@@ -229,7 +237,8 @@ function LessonForm({
     const payload = {
       title: title.trim(),
       contentType: type,
-      contentJson: buildContentJson(type, body, quizId, examId),
+      contentJson:
+        type === "FILE" ? { allowDownload } : buildContentJson(type, body, quizId, examId),
       assetKey: null as string | null,
       libraryItemId: type === "FILE" ? libraryItemId || null : null,
       durationMin: duration.trim() ? parseInt(duration, 10) : null,
@@ -319,21 +328,33 @@ function LessonForm({
         ) : type === "EXAM" ? (
           <ExamLessonPicker courseId={courseId} value={examId} onChange={setExamId} />
         ) : type === "FILE" ? (
-          <FormField label="Library file" htmlFor="lesson-dialog-library">
-            {libraryOptions.length > 0 ? (
-              <SelectInput
-                id="lesson-dialog-library"
-                placeholder="Choose a file…"
-                options={libraryOptions}
-                value={libraryItemId}
-                onChange={(e) => setLibraryItemId(e.target.value)}
-              />
-            ) : (
+          <div className="flex flex-col gap-2">
+            <span className="text-[13px] font-bold text-foreground">Library file</span>
+            <LibraryItemPicker
+              value={libraryItemId}
+              onChange={(item) => {
+                setLibraryItemId(item?.id ?? "");
+                setPickedKind(item?.mediaKind ?? null);
+                setPickedProcessing(item?.processingStatus ?? null);
+                // A real length beats a blank: it drives the outline and the timer.
+                if (item?.durationSeconds && !duration.trim()) {
+                  setDuration(String(Math.max(1, Math.round(item.durationSeconds / 60))));
+                }
+              }}
+            />
+            {pickedKind === "VIDEO" && (pickedProcessing === "QUEUED" || pickedProcessing === "PROCESSING") ? (
               <p className="text-xs font-medium text-muted-foreground">
-                The library is empty. Upload a file under Library, then come back to attach it.
+                This video is still being converted for streaming. You can save the lesson now; learners get the
+                streaming version as soon as it is ready.
               </p>
-            )}
-          </FormField>
+            ) : null}
+            {pickedKind === "VIDEO" || pickedKind === "AUDIO" || (!pickedKind && libraryItemId) ? (
+              <label className="flex items-center gap-2 text-sm font-bold">
+                <Checkbox checked={allowDownload} onCheckedChange={(v) => setAllowDownload(v === true)} />
+                Let learners download the file
+              </label>
+            ) : null}
+          </div>
         ) : (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">

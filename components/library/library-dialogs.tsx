@@ -204,6 +204,7 @@ export function UploadFilesDialog({
   storageConfigured,
   overQuota,
   quotaBytes,
+  availableBytes,
   onShowQueue,
 }: {
   open: boolean;
@@ -213,6 +214,8 @@ export function UploadFilesDialog({
   storageConfigured: boolean;
   overQuota: boolean;
   quotaBytes: number;
+  /** Storage still free for new uploads, so the drop zone can refuse what will not fit. */
+  availableBytes?: number;
   /** Switch the page to the Uploads tab so progress is visible. */
   onShowQueue: () => void;
 }) {
@@ -241,6 +244,7 @@ export function UploadFilesDialog({
 
           <UploadDropzone
             defaultMeta={{ folderId: folderId || null }}
+            availableBytes={availableBytes}
             disabled={!storageConfigured || overQuota}
             disabledReason={
               !storageConfigured

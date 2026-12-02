@@ -1,0 +1,9 @@
+node_modules
+npm-debug.log*
+dev
+README.md
+.gitignore
+.dockerignore
+Dockerfile
+tsconfig.json
+*.tsbuildinfo

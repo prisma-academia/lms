@@ -58,8 +58,42 @@ async function tx<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => ID
   });
 }
 
-export async function putSession(s: PersistedSession): Promise<void> {
-  await tx("readwrite", (store) => store.put(s) as IDBRequest<IDBValidKey>);
+/**
+ * Write a record, keeping the stored file handle when the new record has none.
+ *
+ * Only the first write of a task carries the handle (it arrives with the file
+ * pick); every later write is rebuilt from progress state. A plain put() would
+ * drop the handle on the first completed part, and a reloaded upload would
+ * then always need its file picked again. Read and write share one
+ * transaction so a concurrent write cannot slip in between them.
+ */
+export async function mergeSession(s: PersistedSession): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const t = db.transaction(STORE, "readwrite");
+      const store = t.objectStore(STORE);
+      const prev = store.get(s.id);
+      prev.onsuccess = () => {
+        const record: PersistedSession = { ...s };
+        const handle = s.handle ?? (prev.result as PersistedSession | undefined)?.handle;
+        if (handle) record.handle = handle;
+        else delete record.handle;
+        store.put(record);
+      };
+      t.oncomplete = () => resolve();
+      t.onerror = () => resolve();
+      t.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function getSession(id: string): Promise<PersistedSession | null> {
+  const rec = await tx<PersistedSession | undefined>("readonly", (store) => store.get(id));
+  return rec ?? null;
 }
 
 export async function deleteSession(id: string): Promise<void> {

@@ -4,7 +4,10 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/db/client";
 import { orderLessons } from "@/lib/courses/gating";
 import { requiredDwellSeconds } from "@/lib/courses/content-gate";
-import { publicUrlForKey, s3Configured } from "@/lib/storage/s3";
+import { buildPlaybackUrls, signedAssetUrl, PLAYBACK_ITEM_SELECT } from "@/lib/media/playback";
+import { resolveMediaKind } from "@/lib/media/kind";
+import { parseVideoUrl } from "@/lib/media/video-embed";
+import { lessonRequiresWatch } from "@/lib/media/media-gate";
 import { PreviewBanner } from "@/components/preview-banner";
 import { CoursePreview, type PreviewLesson } from "@/components/course/course-preview";
 
@@ -39,13 +42,15 @@ export default async function CoursePreviewPage({
         include: {
           libraryItem: {
             select: {
-              id: true,
-              name: true,
-              contentType: true,
-              mediaKind: true,
-              key: true,
+              ...PLAYBACK_ITEM_SELECT,
+              title: true,
+              description: true,
+              sizeBytes: true,
               durationSeconds: true,
-              posterKey: true,
+              width: true,
+              height: true,
+              peaksJson: true,
+              createdAt: true,
             },
           },
         },
@@ -57,7 +62,19 @@ export default async function CoursePreviewPage({
 
   const groupTitles = new Map(course.lessonGroups.map((g) => [g.id, g.title]));
 
-  const lessons: PreviewLesson[] = orderLessons(course.lessons).map((l) => ({
+  const lessons: PreviewLesson[] = await Promise.all(orderLessons(course.lessons).map(async (l) => {
+    const item = l.contentType === "FILE" ? l.libraryItem : null;
+    const kind = item ? resolveMediaKind(item) : null;
+    // Signed like the learner's (library media is not publicly readable), with
+    // no progress endpoint: a staff preview must not write learner progress.
+    const urls = item
+      ? await buildPlaybackUrls(item, {
+          canDownload: true,
+          refreshUrl: `/api/tenant/library/${item.id}/preview`,
+          progressUrl: null,
+        })
+      : null;
+    return {
     id: l.id,
     title: l.title,
     contentType: l.contentType,
@@ -68,11 +85,57 @@ export default async function CoursePreviewPage({
     // be able to open lesson 9 without completing the eight before it.
     requiredSeconds: requiredDwellSeconds(l),
     requireDwell: l.requireDwell,
-    assetUrl:
-      l.libraryItem?.key && s3Configured() ? publicUrlForKey(l.libraryItem.key) : null,
-    mediaKind: l.libraryItem?.mediaKind ?? null,
+    assetUrl: urls ? urls.playbackUrl : l.contentType === "FILE" ? await signedAssetUrl(l.assetKey) : null,
+    // Resolved, so a generically-typed upload previews in the viewer learners get.
+    mediaKind: kind,
     fileName: l.libraryItem?.name ?? null,
+    media:
+      item && urls && (kind === "VIDEO" || kind === "AUDIO")
+        ? {
+            item: {
+              id: item.id,
+              name: item.name,
+              title: item.title,
+              description: item.description,
+              contentType: item.contentType,
+              mediaKind: kind,
+              sizeBytes: Number(item.sizeBytes),
+              durationSeconds: item.durationSeconds,
+              width: item.width,
+              height: item.height,
+              peaks: Array.isArray(item.peaksJson) ? (item.peaksJson as number[]) : null,
+              tags: [],
+              folder: null,
+              isFree: true,
+              priceCents: null,
+              currency: null,
+              createdAt: item.createdAt.toISOString(),
+            },
+            access: { state: "open", via: "admin", canDownload: true },
+            ...urls,
+          }
+        : null,
+    watchNote: watchNote(l.contentType, l.contentJson, item),
+  };
   }));
+
+  function watchNote(
+    contentType: string,
+    contentJson: unknown,
+    item: Parameters<typeof lessonRequiresWatch>[0]["libraryItem"]
+  ): string | null {
+    if (contentType !== "VIDEO_URL" && !(contentType === "FILE" && item)) return null;
+    if (lessonRequiresWatch({ contentType, contentJson, libraryItem: item, signal: true })) {
+      return "Learners must watch about 90% of the video — skipped parts don't count.";
+    }
+    if (contentType === "VIDEO_URL") {
+      const url = (contentJson as { url?: unknown } | null)?.url;
+      return typeof url === "string" && parseVideoUrl(url) ? "Playback can't be tracked: completes on the timer." : null;
+    }
+    return item && item.processingStatus !== "READY"
+      ? "Video is still being prepared: until it's ready, this lesson completes on the timer."
+      : null;
+  }
 
   const selected =
     lessons.find((l) => l.id === lessonParam)?.id ?? lessons[0]?.id ?? null;

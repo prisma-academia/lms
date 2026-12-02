@@ -11,9 +11,11 @@ import {
   CompleteMultipartUploadCommand,
   AbortMultipartUploadCommand,
   ListMultipartUploadsCommand,
+  ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "@/lib/env";
+import { LIBRARY_CONTENT_TYPES } from "@/lib/media/upload-types";
 
 /**
  * Tenant branding object storage (PRD §5.8, §8.3, §16.6).
@@ -61,54 +63,6 @@ const ASSET_CONTENT_TYPES: Record<string, string> = {
   ...CONTENT_TYPE_EXT,
   "application/pdf": "pdf",
   "video/mp4": "mp4",
-};
-
-// Broad set for the media library and assignment submissions.
-//
-// SVG remains excluded (stored-XSS vector — see the file header). Everything
-// here is either a container the browser can render or an inert download.
-const LIBRARY_CONTENT_TYPES: Record<string, string> = {
-  ...ASSET_CONTENT_TYPES,
-  // Images
-  "image/gif": "gif",
-  "image/avif": "avif",
-  "image/heic": "heic",
-  "image/tiff": "tiff",
-  // Audio
-  "audio/mpeg": "mp3",
-  "audio/wav": "wav",
-  "audio/mp4": "m4a",
-  "audio/aac": "aac",
-  "audio/ogg": "ogg",
-  "audio/flac": "flac",
-  "audio/webm": "weba",
-  // Video
-  "video/webm": "webm",
-  "video/quicktime": "mov",
-  "video/x-matroska": "mkv",
-  "video/mpeg": "mpeg",
-  "video/x-msvideo": "avi",
-  // Documents
-  "application/msword": "doc",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
-  "application/vnd.ms-powerpoint": "ppt",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
-  "application/vnd.ms-excel": "xls",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
-  "application/vnd.oasis.opendocument.text": "odt",
-  "application/vnd.oasis.opendocument.spreadsheet": "ods",
-  "application/vnd.oasis.opendocument.presentation": "odp",
-  "application/epub+zip": "epub",
-  "text/plain": "txt",
-  "text/csv": "csv",
-  // Subtitle sidecars for the video player.
-  "text/vtt": "vtt",
-  "application/x-subrip": "srt",
-  // Archives
-  "application/zip": "zip",
-  "application/x-7z-compressed": "7z",
-  "application/gzip": "gz",
-  "application/x-tar": "tar",
 };
 
 const AUDIO_CONTENT_TYPES: Record<string, string> = {
@@ -308,12 +262,69 @@ export async function createPresignedUpload(input: {
   return { url, key, publicUrl: publicUrlForKey(key) };
 }
 
-export async function createPresignedDownload(key: string, expiresIn = 3600): Promise<string> {
+/**
+ * Presigned GET. With `downloadFilename`, the response carries
+ * `Content-Disposition: attachment` so the browser saves the file: the HTML
+ * `download` attribute is ignored for cross-origin URLs, which is why a
+ * "Download" link to a plain signed URL opened the video instead.
+ */
+export async function createPresignedDownload(
+  key: string,
+  expiresIn = 3600,
+  opts?: { downloadFilename?: string | null }
+): Promise<string> {
   const command = new GetObjectCommand({
     Bucket: env.S3_BUCKET!,
     Key: key,
+    ...(opts?.downloadFilename
+      ? { ResponseContentDisposition: attachmentDisposition(opts.downloadFilename) }
+      : {}),
   });
   return getSignedUrl(getClient(), command, { expiresIn });
+}
+
+/** RFC 6266: an ASCII fallback plus the exact UTF-8 name. */
+function attachmentDisposition(filename: string): string {
+  const clean = filename.replace(/[\r\n"\\/]/g, "_").slice(0, 200) || "download";
+  const ascii = clean.replace(/[^\x20-\x7e]/g, "_");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean)}`;
+}
+
+/** Text of a small object (HLS playlists, subtitle files). */
+export async function getObjectText(key: string): Promise<string> {
+  const res = await getClient().send(new GetObjectCommand({ Bucket: env.S3_BUCKET!, Key: key }));
+  if (!res.Body) throw new Error("Empty S3 object body.");
+  return res.Body.transformToString("utf-8");
+}
+
+/** Every key under a prefix (paginated). */
+export async function listKeys(prefix: string): Promise<{ key: string; size: number }[]> {
+  const out: { key: string; size: number }[] = [];
+  let token: string | undefined;
+  do {
+    const res = await getClient().send(
+      new ListObjectsV2Command({ Bucket: env.S3_BUCKET!, Prefix: prefix, ContinuationToken: token })
+    );
+    for (const o of res.Contents ?? []) {
+      if (o.Key) out.push({ key: o.Key, size: Number(o.Size ?? 0) });
+    }
+    token = res.IsTruncated ? res.NextContinuationToken : undefined;
+  } while (token);
+  return out;
+}
+
+/**
+ * Delete everything under a prefix; returns the bytes freed. The prefix must
+ * be a folder (ends with "/") inside a tenant, so a bad caller can never wipe
+ * the bucket root or a sibling item that merely shares a name prefix.
+ */
+export async function deletePrefix(prefix: string): Promise<number> {
+  if (!/^tenants\/[^/]+\/.+\/$/.test(prefix)) {
+    throw new Error(`Refusing to delete unsafe prefix "${prefix}".`);
+  }
+  const objects = await listKeys(prefix);
+  await deleteObjects(objects.map((o) => o.key));
+  return objects.reduce((sum, o) => sum + o.size, 0);
 }
 
 /** Build the storage key a new library upload will occupy. */

@@ -8,6 +8,19 @@ import { presignUploadPart } from "@/lib/storage/s3";
 
 const PART_URL_TTL_SECONDS = 60 * 60;
 
+/**
+ * Idle allowance a recorded part buys the session (same 24 h the create route
+ * starts it with). Without it the deadline was fixed at creation, so a slow
+ * 2 GB upload paused overnight expired mid-transfer however active it was.
+ */
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * Hard ceiling, from creation. The bucket's AbortIncompleteMultipartUpload
+ * lifecycle rule discards the S3 side after 7 days, so a session must never
+ * outlive it.
+ */
+const MAX_SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** Presigned URLs are issued in windows so one round trip covers several parts. */
 const PresignBody = z.object({
   partNumbers: z.array(z.number().int().min(1).max(10_000)).min(1).max(32),
@@ -103,9 +116,16 @@ export async function PUT(request: Request, ctx: { params: Promise<{ id: string 
     // Progress only — the committed size comes from HeadObject at completion.
     // Re-recording a part must not double-count it.
     const delta = BigInt(body.sizeBytes - (existing?.sizeBytes ?? 0));
+    const expiresAt = new Date(
+      Math.min(Date.now() + SESSION_TTL_MS, session.createdAt.getTime() + MAX_SESSION_LIFETIME_MS)
+    );
     await prisma.libraryUpload.update({
       where: { id: session.id },
-      data: { uploadedBytes: { increment: delta } },
+      data: {
+        uploadedBytes: { increment: delta },
+        // Never pulled earlier than it already is.
+        ...(expiresAt > session.expiresAt ? { expiresAt } : {}),
+      },
     });
 
     return ok({ recorded: true });

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { formatBytes, formatDuration } from "@/lib/media/format";
 import { MEDIA_KIND_ICON, MEDIA_KIND_LABEL, MEDIA_KIND_ACCENT } from "@/lib/media/kind";
 import type { LibraryItemView } from "./types";
+import { ProcessingBadge } from "./processing";
 
 export function MediaThumb({ item, className }: { item: LibraryItemView; className?: string }) {
   const [failed, setFailed] = useState(false);
@@ -37,6 +38,9 @@ export function MediaThumb({ item, className }: { item: LibraryItemView; classNa
           <Icon name={MEDIA_KIND_ICON[item.mediaKind]} className="size-5 text-foreground" />
         </span>
       )}
+      <span className="absolute left-1 top-1">
+        <ProcessingBadge item={item} />
+      </span>
       {item.durationSeconds ? (
         <span className="num absolute bottom-1 right-1 rounded-[4px] bg-black/75 px-1 text-[10px] font-bold text-white">
           {formatDuration(item.durationSeconds)}

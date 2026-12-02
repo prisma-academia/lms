@@ -225,7 +225,8 @@ app/
 ### 8.3 External Integrations
 
 - Transactional email provider (for invites, temp passwords, OTP via email).
-- Object storage (for tenant logos/assets).
+- Object storage (for tenant logos/assets, library media and its derived HLS renditions).
+- Media processing: a separate `media-worker` service (`services/media-worker`, its own container, system `ffmpeg`) that transcodes library video to HLS and probes audio. It has no database access; it talks to the app only through `/api/internal/media/*` (shared `MEDIA_WORKER_TOKEN`). See `docs/media-pipeline.md`.
 
 ---
 
@@ -508,7 +509,8 @@ If you find yourself reaching for an "auth helper" library to fill any of the ab
 |---|---|---|---|
 | Transactional email | `nodemailer` | latest stable | For invites, temp passwords, email OTP. SMTP transport configured via env. |
 | Email templates | `@react-email/components` + `react-email` | latest stable | All emails authored as React components and rendered to HTML before handing to nodemailer. No HTML strings, no Handlebars. |
-| Object storage | `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner` | latest stable | For tenant logos/assets. S3-compatible endpoints supported via SDK config. |
+| Object storage | `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner` | latest stable | For tenant logos/assets. S3-compatible endpoints supported via SDK config. Also the only dependency of the `media-worker` service. |
+| Adaptive video playback | `hls.js` | `^1.7` | Plays the media-worker HLS ladder through Media Source Extensions in Chrome, Edge and Firefox (Safari/iOS use native HLS). Added 2026-12-01 with the media pipeline: the PRD browser targets cannot play HLS natively except Safari, and an MSE player is not something to hand-roll. Loaded lazily, only when a stream is played. |
 
 ### 16.7 Observability
 

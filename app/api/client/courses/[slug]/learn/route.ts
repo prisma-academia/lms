@@ -4,9 +4,12 @@ import { requireClientActor } from "@/lib/auth/guards";
 import { ok } from "@/lib/api/respond";
 import { handleError, DomainError } from "@/lib/api/errors";
 import { requireCsrf } from "@/lib/api/csrf-guard";
-import { publicUrlForKey, s3Configured } from "@/lib/storage/s3";
 import { isUnlocked } from "@/lib/courses/gating";
 import { requiredDwellSeconds, mediaWatched } from "@/lib/courses/content-gate";
+import { lessonAllowsDownload } from "@/lib/courses/lesson-access";
+import { buildPlaybackUrls, signedAssetUrl, PLAYBACK_ITEM_SELECT } from "@/lib/media/playback";
+import { lessonRequiresWatch } from "@/lib/media/media-gate";
+import { isWatched } from "@/lib/media/watch-ranges";
 import { recordLessonCompletion, recordLessonOpen } from "@/lib/courses/complete-lesson";
 import { effectivePassMark, passingAttemptWhere } from "@/lib/assessments/pass-mark";
 import {
@@ -41,18 +44,13 @@ async function loadCourseForLearner(tenantId: string, slug: string) {
         include: {
           libraryItem: {
             select: {
-              id: true,
-              name: true,
+              ...PLAYBACK_ITEM_SELECT,
               title: true,
               description: true,
-              contentType: true,
-              mediaKind: true,
               sizeBytes: true,
-              key: true,
               durationSeconds: true,
               width: true,
               height: true,
-              posterKey: true,
               peaksJson: true,
             },
           },
@@ -73,9 +71,22 @@ export async function GET(_request: Request, ctx: { params: Promise<{ slug: stri
 
     const enrollment = await prisma.enrollment.findUnique({
       where: { courseId_clientId: { courseId: course.id, clientId: actor.clientId } },
-      include: { lessonProgress: { select: { lessonId: true, startedAt: true, completedAt: true } } },
+      include: {
+        lessonProgress: {
+          select: {
+            lessonId: true,
+            startedAt: true,
+            completedAt: true,
+            positionSeconds: true,
+            watchedSeconds: true,
+            mediaDurationSeconds: true,
+            mediaSignal: true,
+          },
+        },
+      },
     });
     if (!enrollment) throw new DomainError(403, "not_enrolled", "You are not enrolled in this course.");
+    const progressByLesson = new Map(enrollment.lessonProgress.map((p) => [p.lessonId, p] as const));
 
     // Completion is `completedAt != null`, NOT row presence — rows now exist for
     // merely-opened lessons too.
@@ -94,12 +105,12 @@ export async function GET(_request: Request, ctx: { params: Promise<{ slug: stri
     const playback = libraryItemIds.length
       ? await prisma.libraryProgress.findMany({
           where: { itemId: { in: libraryItemIds }, clientId: actor.clientId },
-          select: { itemId: true, positionSeconds: true, completed: true },
+          select: { itemId: true, positionSeconds: true, completed: true, watchedSeconds: true },
         })
       : [];
     const playbackByItem = new Map(playback.map((p) => [p.itemId, p] as const));
 
-    const lessons = course.lessons.map((l) => {
+    const lessons = await Promise.all(course.lessons.map(async (l) => {
       // Via isUnlocked, not `index > frontier`: an already-completed lesson stays
       // accessible even when legacy out-of-order progress puts it past the frontier.
       const locked = !isUnlocked(course.lessons, completed, l.id);
@@ -124,10 +135,12 @@ export async function GET(_request: Request, ctx: { params: Promise<{ slug: stri
           assetKey: null,
           libraryItemId: null,
           assetUrl: null,
+          media: null,
           libraryItem: null,
           startedAt: null,
           requiredSeconds: 0,
-          playbackProgress: null,
+          mediaProgress: null,
+          requiresWatch: false,
           rendered: null,
           outline: [],
         };
@@ -151,11 +164,49 @@ export async function GET(_request: Request, ctx: { params: Promise<{ slug: stri
         outline = textLessonOutline(json.body);
       }
 
-      const key = l.libraryItem?.key ?? l.assetKey;
-      const assetUrl = key && s3Configured() ? publicUrlForKey(key) : null;
-      const posterUrl =
-        l.libraryItem?.posterKey && s3Configured() ? publicUrlForKey(l.libraryItem.posterKey) : null;
+      // Signed, short-lived URLs only: library and lesson media are not
+      // publicly readable. A FILE lesson's player refreshes them through
+      // `media.refreshUrl` when they lapse (lib/media/playback.ts).
+      const item = l.contentType === "FILE" ? l.libraryItem : null;
+      const media = item
+        ? await buildPlaybackUrls(item, {
+            canDownload: lessonAllowsDownload(json, item),
+            refreshUrl: `/api/client/lessons/${l.id}/playback`,
+            progressUrl: `/api/client/lessons/${l.id}/progress`,
+          })
+        : null;
+      const assetUrl = media
+        ? media.playbackUrl
+        : l.contentType === "FILE"
+          ? await signedAssetUrl(l.assetKey)
+          : null;
       const saved = l.libraryItemId ? playbackByItem.get(l.libraryItemId) : undefined;
+      const lp = progressByLesson.get(l.id);
+      const signal = lp?.mediaSignal ?? true;
+
+      // What the media gate needs, in one shape for FILE and VIDEO_URL.
+      const mediaProgress =
+        l.contentType === "VIDEO_URL"
+          ? lp
+            ? {
+                positionSeconds: lp.positionSeconds,
+                watchedSeconds: lp.watchedSeconds,
+                durationSeconds: lp.mediaDurationSeconds,
+                completed: isWatched(lp.watchedSeconds, lp.mediaDurationSeconds),
+                signal,
+              }
+            : null
+          : item
+            ? {
+                positionSeconds: saved?.positionSeconds ?? 0,
+                watchedSeconds: saved?.watchedSeconds ?? 0,
+                durationSeconds: item.durationSeconds,
+                completed: saved
+                  ? mediaWatched(saved.watchedSeconds, item.durationSeconds, saved.completed)
+                  : false,
+                signal,
+              }
+            : null;
 
       return {
         ...base,
@@ -165,11 +216,16 @@ export async function GET(_request: Request, ctx: { params: Promise<{ slug: stri
         assetKey: l.assetKey,
         libraryItemId: l.libraryItemId,
         assetUrl,
+        media,
         startedAt: startedAtByLesson.get(l.id)?.toISOString() ?? null,
         requiredSeconds: requiredDwellSeconds(l),
-        playbackProgress: saved
-          ? { positionSeconds: saved.positionSeconds, completed: saved.completed }
-          : null,
+        mediaProgress,
+        requiresWatch: lessonRequiresWatch({
+          contentType: l.contentType,
+          contentJson: l.contentJson,
+          libraryItem: item,
+          signal,
+        }),
         libraryItem: l.libraryItem
           ? {
               id: l.libraryItem.id,
@@ -185,11 +241,12 @@ export async function GET(_request: Request, ctx: { params: Promise<{ slug: stri
               peaks: Array.isArray(l.libraryItem.peaksJson)
                 ? (l.libraryItem.peaksJson as number[])
                 : null,
-              posterUrl,
+              posterUrl: media?.posterUrl ?? null,
+              processingStatus: l.libraryItem.processingStatus,
             }
           : null,
       };
-    });
+    }));
 
     return ok({
       course: { id: course.id, title: course.title, slug: course.slug },
@@ -258,7 +315,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ slug: stri
       tenantId: actor.tenantId,
       clientId: actor.clientId,
       enrollmentId: enrollment.id,
-      lesson,
+      lesson: { ...lesson, libraryItem: lesson.contentType === "FILE" ? lesson.libraryItem : null },
       startedAt: enrollment.lessonProgress.find((p) => p.lessonId === lessonId)?.startedAt ?? null,
     });
 
@@ -284,17 +341,24 @@ type GateLesson = {
   durationMin: number | null;
   requireDwell: boolean;
   libraryItemId: string | null;
-  libraryItem: { durationSeconds: number | null } | null;
+  libraryItem: {
+    durationSeconds: number | null;
+    mediaKind: string;
+    contentType: string;
+    name: string;
+    processingStatus: string;
+    hlsMasterKey: string | null;
+  } | null;
 };
 
 /**
  * The server half of the content gate.
  *
  * Only checks what it can actually verify: dwell (from `startedAt`, written by a
- * separate request), FILE media progress (from LibraryProgress, written by an
- * independent endpoint) and the quiz 100% rule (from QuizAttempt rows). Scroll
- * depth and raw VIDEO_URL playback are unverifiable server-side and are
- * therefore not checked here at all — see lib/courses/content-gate.ts.
+ * separate request), watched media (ranges merged server-side from the
+ * player's reports — LibraryProgress for FILE, LessonProgress for VIDEO_URL),
+ * and the quiz pass rule (from QuizAttempt rows). Scroll depth is unverifiable
+ * and not checked here — see lib/courses/content-gate.ts.
  */
 async function assertContentConsumed(params: {
   tenantId: string;
@@ -330,17 +394,40 @@ async function assertContentConsumed(params: {
     return;
   }
 
-  if (lesson.contentType === "FILE" && lesson.libraryItemId && lesson.libraryItem?.durationSeconds) {
+  if (lesson.contentType !== "FILE" && lesson.contentType !== "VIDEO_URL") return;
+
+  const lp = await prisma.lessonProgress.findUnique({
+    where: { enrollmentId_lessonId: { enrollmentId: params.enrollmentId, lessonId: lesson.id } },
+    select: { watchedSeconds: true, mediaDurationSeconds: true, mediaSignal: true, tenantId: true },
+  });
+  // Same rule the player shows (lib/media/media-gate.ts). A player that
+  // reported it cannot observe playback leaves this lesson to dwell alone.
+  const requiresWatch = lessonRequiresWatch({
+    contentType: lesson.contentType,
+    contentJson: lesson.contentJson,
+    libraryItem: lesson.libraryItem,
+    signal: lp?.mediaSignal ?? true,
+  });
+  if (!requiresWatch) return;
+
+  let watched = false;
+  if (lesson.contentType === "FILE" && lesson.libraryItemId && lesson.libraryItem) {
     const saved = await prisma.libraryProgress.findUnique({
       where: { itemId_clientId: { itemId: lesson.libraryItemId, clientId } },
-      select: { positionSeconds: true, completed: true },
+      select: { watchedSeconds: true, completed: true, tenantId: true },
     });
-    const watched = saved
-      ? mediaWatched(saved.positionSeconds, lesson.libraryItem.durationSeconds, saved.completed)
+    watched = saved
+      ? mediaWatched(saved.watchedSeconds, lesson.libraryItem.durationSeconds, saved.completed)
       : false;
-    if (!watched) {
-      throw new DomainError(409, "not_watched", "Watch to the end before marking this complete.");
-    }
+  } else if (lesson.contentType === "VIDEO_URL") {
+    watched = lp ? isWatched(lp.watchedSeconds, lp.mediaDurationSeconds) : false;
+  }
+  if (!watched) {
+    throw new DomainError(
+      409,
+      "not_watched",
+      "Watch the video before marking this complete — skipped parts don't count."
+    );
   }
 }
 

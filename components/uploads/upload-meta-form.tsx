@@ -83,13 +83,28 @@ export function UploadMetaForm({
 
   return (
     <div className="flex flex-col gap-3">
+      {/* Two fields because the item has two: `title` is what learners see,
+          `name` the filename-ish label shown when there is no title. Title used
+          to write `name`, so an uploader-set title never reached the item. */}
       <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="Title" htmlFor={`t-${task.id}`}>
+        <FormField label="Title" htmlFor={`t-${task.id}`} hint="What learners see. Optional.">
           <TextInput
             id={`t-${task.id}`}
+            value={task.meta.title ?? ""}
+            onChange={(e) => set({ title: e.target.value })}
+            onBlur={() => committed && patchCommitted({ title: task.meta.title?.trim() || null })}
+          />
+        </FormField>
+        <FormField label="Name" htmlFor={`n-${task.id}`} hint="Shown when there is no title.">
+          <TextInput
+            id={`n-${task.id}`}
             value={task.meta.name}
             onChange={(e) => set({ name: e.target.value })}
-            onBlur={() => committed && patchCommitted({ name: task.meta.name })}
+            onBlur={() => {
+              // The item's name is required; an emptied field keeps the saved one.
+              const name = task.meta.name.trim();
+              if (committed && name) void patchCommitted({ name });
+            }}
           />
         </FormField>
         <FormField label="Folder" htmlFor={`f-${task.id}`}>
@@ -190,7 +205,13 @@ export function UploadMetaForm({
 
       {visibility === "paid" ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <FormField label="Price" htmlFor={`p-${task.id}`}>
+          <FormField
+            label="Price"
+            htmlFor={`p-${task.id}`}
+            // Same rule the server applies on completion: a paid item with no
+            // price cannot be bought, so the upload would stop at Finishing.
+            error={task.meta.priceCents == null || task.meta.priceCents <= 0 ? "A paid item needs a price above zero." : undefined}
+          >
             <TextInput
               id={`p-${task.id}`}
               inputMode="decimal"

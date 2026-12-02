@@ -43,6 +43,25 @@ async function main() {
     console.log("Pruned:", JSON.stringify(await pruneDeveloperData()));
     return;
   }
+  if (cmd === "reconcile-storage") {
+    // Hourly: re-measure each academy's usage from the bucket, expire stale
+    // upload sessions and abort orphaned multipart uploads.
+    const { reconcileStorage } = await import("@/lib/jobs/reconcile-storage");
+    console.log("Reconciled storage:", JSON.stringify(await reconcileStorage()));
+    return;
+  }
+  if (cmd === "prune-uploads") {
+    const { pruneUploadSessions } = await import("@/lib/jobs/reconcile-storage");
+    console.log("Pruned upload sessions:", JSON.stringify(await pruneUploadSessions()));
+    return;
+  }
+  if (cmd === "media-backfill") {
+    // One-off after enabling the media-worker; --retry-failed also re-queues FAILED items.
+    const { backfillMedia } = await import("@/lib/media/backfill");
+    const r = await backfillMedia({ retryFailed: process.argv.includes("--retry-failed") });
+    console.log(`Queued ${r.queued} item(s) for processing; skipped ${r.skipped}.`);
+    return;
+  }
   console.error(`Unknown job: ${cmd}`);
   process.exit(1);
 }

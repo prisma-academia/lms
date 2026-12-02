@@ -21,7 +21,7 @@ export function UploadQueue({
   /** Opens a finished upload. Omit on surfaces with no preview host. */
   onPreview?: (itemId: string) => void;
 }) {
-  const { tasks, totalBytes, sentBytes, activeCount, rate } = useUploads();
+  const { tasks, totalBytes, sentBytes, activeCount, rate, remainingActiveBytes } = useUploads();
   const manager = useUploadManager();
   const [tags, setTags] = useState(initialTags);
   const [bulkFolder, setBulkFolder] = useState("");
@@ -29,10 +29,15 @@ export function UploadQueue({
   if (tasks.length === 0) return null;
 
   const pct = totalBytes > 0 ? Math.min(100, Math.round((sentBytes / totalBytes) * 100)) : 0;
-  const remaining = rate > 0 ? (totalBytes - sentBytes) / rate : 0;
+  // Only bytes that are moving: counting paused or failed files against the
+  // current speed promised an ETA for work nothing is doing.
+  const remaining = rate > 0 ? remainingActiveBytes / rate : 0;
   const finished = tasks.filter((t) => t.status === "done" || t.status === "aborted").length;
-  const anyActive = tasks.some((t) => t.status === "uploading" || t.status === "creating");
-  const anyPaused = tasks.some((t) => t.status === "paused" || t.status === "error");
+  const own = tasks.filter((t) => !t.elsewhere);
+  const anyActive = own.some((t) => t.status === "uploading" || t.status === "creating" || t.status === "queued");
+  const anyPaused = own.some(
+    (t) => t.file && (t.status === "paused" || (t.status === "error" && t.error?.retryable))
+  );
 
   return (
     <Card>
@@ -41,7 +46,7 @@ export function UploadQueue({
           <h2 className="font-heading text-base">Uploads</h2>
           {/* Announce transitions, not every percentage tick. */}
           <p className="num text-xs text-muted-foreground" aria-live="polite">
-            {activeCount} of {tasks.length} active · {formatBytes(sentBytes)} of {formatBytes(totalBytes)}
+            {activeCount} of {own.length} active · {formatBytes(sentBytes)} of {formatBytes(totalBytes)}
             {rate > 0 ? ` · ${formatRate(rate)}` : ""}
             {remaining > 0 ? ` · ${formatEta(remaining)}` : ""}
           </p>

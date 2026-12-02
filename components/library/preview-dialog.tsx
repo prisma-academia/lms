@@ -101,12 +101,11 @@ function PreviewBody({ itemId }: { itemId: string }) {
         )}
       </div>
 
-      {payload?.playbackUrl ? (
+      {payload?.downloadUrl ? (
         <div className="mt-4 flex justify-end">
           <Button asChild variant="outline" size="sm">
-            {/* The signed URL is already a download grant; download-ing it
-                needs no extra endpoint. */}
-            <a href={payload.playbackUrl} download={item?.name} target="_blank" rel="noreferrer">
+            {/* Signed with Content-Disposition: attachment, so it saves. */}
+            <a href={payload.downloadUrl}>
               <Icon name="download" /> Download
             </a>
           </Button>

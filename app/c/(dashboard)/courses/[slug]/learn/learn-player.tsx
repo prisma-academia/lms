@@ -23,7 +23,7 @@ import {
 import { QuizPlayer, type QuizSession, type QuizSessionStore } from "./quiz-player";
 import { cn } from "@/lib/utils";
 import { MediaViewer, mediaRendersInline } from "@/components/media/media-viewer";
-import type { MediaPayload } from "@/components/media/types";
+import type { MediaPayload, MediaProcessingState, MediaStream, MediaTrack } from "@/components/media/types";
 import { resolveMediaKind } from "@/lib/media/kind";
 import type { MediaKind } from "@/lib/generated/prisma/enums";
 import { useContentGate, type ContentGate } from "@/components/lesson/use-content-gate";
@@ -51,14 +51,37 @@ type LearnLesson = {
   outline: OutlineEntry[];
   /** The module this lesson belongs to, if the course has modules. */
   groupId: string | null;
+  /** Signed, short-lived. For video it may be null while the stream is the only source. */
   assetUrl: string | null;
+  /** Signed playback URLs for a FILE lesson's library item (lib/media/playback.ts). */
+  media: {
+    playbackUrl: string | null;
+    posterUrl: string | null;
+    stream?: MediaStream | null;
+    processing?: MediaProcessingState | null;
+    downloadUrl?: string | null;
+    refreshUrl?: string | null;
+    progressUrl?: string | null;
+    expiresAt?: string | null;
+    tracks?: MediaTrack[];
+  } | null;
   durationMin: number | null;
   completed: boolean;
   /** Server-decided: earlier lessons aren't finished yet. Content is redacted. */
   locked: boolean;
   startedAt: string | null;
   requiredSeconds: number;
-  playbackProgress: { positionSeconds: number; completed: boolean } | null;
+  /** Server-side watch state: FILE from LibraryProgress, VIDEO_URL from LessonProgress. */
+  mediaProgress: {
+    positionSeconds: number;
+    watchedSeconds: number;
+    durationSeconds: number | null;
+    completed: boolean;
+    /** False once this learner's player reported it can't observe playback. */
+    signal: boolean;
+  } | null;
+  /** Server-decided (lib/media/media-gate.ts): completion needs ~90% genuinely watched. */
+  requiresWatch: boolean;
   libraryItem: {
     id: string;
     name: string;
@@ -72,6 +95,7 @@ type LearnLesson = {
     height: number | null;
     peaks: number[] | null;
     posterUrl: string | null;
+    processingStatus?: string;
   } | null;
 };
 
@@ -124,7 +148,9 @@ function resolvedKind(lesson: LearnLesson): MediaKind | null {
  * to satisfy `consumed` — a permanently un-completable lesson.
  */
 function hasInlineViewer(lesson: LearnLesson): boolean {
-  if (lesson.contentType !== "FILE" || !lesson.libraryItem || !lesson.assetUrl) return false;
+  if (lesson.contentType !== "FILE" || !lesson.libraryItem || !lesson.media) return false;
+  // Video can render (stream, or a "preparing" state) without an original URL.
+  if (!lesson.assetUrl && resolvedKind(lesson) !== "VIDEO") return false;
   return mediaRendersInline(lesson.libraryItem);
 }
 
@@ -136,17 +162,15 @@ function videoEmbedFor(lesson: LearnLesson) {
 }
 
 /**
- * Deliberately not "contentType === VIDEO_URL": a provider we cannot observe
- * playback on (Vimeo), or a link that will not play at all, reports no progress
- * — so calling it timed media leaves the learner behind a button that can never
- * enable. Only claim a watch gate where a watch signal actually arrives.
+ * Whether "Mark complete" waits for the media to be genuinely watched. Decided
+ * by the server (lib/media/media-gate.ts) with the same function its
+ * completion check uses, so the button can never enable here and 409 there.
+ * Only true where a watch signal can actually arrive — otherwise the learner
+ * would sit behind a button that never enables.
  */
 function isTimedMedia(lesson: LearnLesson): boolean {
-  if (lesson.contentType === "VIDEO_URL") {
-    return videoEmbedFor(lesson)?.hasProgressSignal ?? false;
-  }
-  const kind = resolvedKind(lesson);
-  return hasInlineViewer(lesson) && (kind === "VIDEO" || kind === "AUDIO");
+  if (lesson.contentType === "VIDEO_URL") return lesson.requiresWatch && !!videoEmbedFor(lesson);
+  return lesson.requiresWatch && hasInlineViewer(lesson);
 }
 
 function isPagedMedia(lesson: LearnLesson): boolean {
@@ -265,7 +289,14 @@ function LessonContent({
     const url = typeof lesson.contentJson.url === "string" ? lesson.contentJson.url : null;
     if (url) {
       return (
-        <VideoLessonPlayer url={url} title={lesson.title} onProgress={gate.reportMedia} />
+        <VideoLessonPlayer
+          url={url}
+          title={lesson.title}
+          progressUrl={`/api/client/lessons/${lesson.id}/progress`}
+          resumeAt={lesson.mediaProgress?.positionSeconds ?? null}
+          onProgress={gate.reportMedia}
+          onUnavailable={onViewerUnavailable}
+        />
       );
     }
     // The AI builder creates video lessons as placeholders with no link yet;
@@ -278,8 +309,8 @@ function LessonContent({
     );
   }
 
-  if (lesson.contentType === "FILE" && lesson.assetUrl) {
-    if (lesson.libraryItem) {
+  if (lesson.contentType === "FILE" && (lesson.assetUrl || (lesson.libraryItem && lesson.media))) {
+    if (lesson.libraryItem && lesson.media) {
       const payload: MediaPayload = {
         item: {
           id: lesson.libraryItem.id,
@@ -301,11 +332,16 @@ function LessonContent({
           currency: null,
           createdAt: new Date().toISOString(),
         },
-        access: { state: "open", canDownload: true },
-        playbackUrl: lesson.assetUrl,
-        posterUrl: lesson.libraryItem.posterUrl,
+        access: { state: "open", via: "course", canDownload: !!lesson.media.downloadUrl },
+        ...lesson.media,
         // Saved position, so the player can offer a resume instead of restarting.
-        progress: lesson.playbackProgress,
+        progress: lesson.mediaProgress
+          ? {
+              positionSeconds: lesson.mediaProgress.positionSeconds,
+              completed: lesson.mediaProgress.completed,
+              watchedSeconds: lesson.mediaProgress.watchedSeconds,
+            }
+          : null,
       };
       return (
         <MediaViewer
@@ -320,6 +356,7 @@ function LessonContent({
         />
       );
     }
+    if (!lesson.assetUrl) return null;
     return (
       <a
         href={lesson.assetUrl}
@@ -768,12 +805,14 @@ export function LearnPlayer({ slug }: { slug: string }) {
     hasViewer: selected ? hasInlineViewer(selected) && !unreadableLessons.has(selected.id) : false,
     isTimedMedia: selected ? isTimedMedia(selected) && !unreadableLessons.has(selected.id) : false,
     isPaged: selected ? isPagedMedia(selected) && !unreadableLessons.has(selected.id) : false,
-    initialMediaFraction:
-      selected?.playbackProgress && selected.libraryItem?.durationSeconds
-        ? selected.playbackProgress.completed
-          ? 1
-          : selected.playbackProgress.positionSeconds / selected.libraryItem.durationSeconds
-        : 0,
+    // The server's watched share — never the saved playhead, which a seek sets.
+    initialMediaFraction: selected?.mediaProgress
+      ? selected.mediaProgress.completed
+        ? 1
+        : selected.mediaProgress.durationSeconds
+          ? selected.mediaProgress.watchedSeconds / selected.mediaProgress.durationSeconds
+          : 0
+      : 0,
     alreadyComplete: selected?.completed ?? false,
   });
 
@@ -1140,6 +1179,9 @@ export function LearnPlayer({ slug }: { slug: string }) {
               >
               <div ref={contentRef} className="min-w-0">
                 <LessonContent
+                  // A fresh player per lesson: reusing one carried a stale resume
+                  // prompt, spinner or YouTube instance into the next lesson.
+                  key={selected.id}
                   lesson={selected}
                   gate={gate}
                   quizSessions={quizSessions}

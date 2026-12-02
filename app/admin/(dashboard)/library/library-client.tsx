@@ -12,12 +12,13 @@ import { Spinner } from "@/components/spinner";
 import { Icon } from "@/components/icon";
 import { UploadDropzone } from "@/components/uploads/upload-dropzone";
 import { UploadQueue } from "@/components/uploads/upload-queue";
-import { useUploads } from "@/lib/client/uploads/use-uploads";
+import { useUploads, useUploadManager } from "@/lib/client/uploads/use-uploads";
 import { LibraryToolbar } from "@/components/library/library-toolbar";
 import { FolderTree, type FolderSelection } from "@/components/library/folder-tree";
 import { MediaCard } from "@/components/library/media-card";
 import { BulkActionBar } from "@/components/library/bulk-action-bar";
 import { DetailsDrawer } from "@/components/library/details-drawer";
+import { useProcessingPoll } from "@/components/library/processing";
 import { PreviewDialog } from "@/components/library/preview-dialog";
 import { StorageMeter } from "@/components/library/storage-meter";
 import {
@@ -148,6 +149,33 @@ export function LibraryClient({
     void load(false, null);
   }, [load]);
 
+  // A finished upload goes straight to the top of the grid. The provider's
+  // router.refresh() only renews the server props (counts, storage meter); the
+  // items are client state here and would otherwise wait for a reload. Only
+  // when the item belongs in the current view — a search or tag filter it may
+  // not match is left to the next load.
+  const uploadManager = useUploadManager();
+  useEffect(
+    () =>
+      uploadManager.onItemCreated((_id, created) => {
+        const item = {
+          ...created,
+          thumbUrl: storageConfigured ? `/api/tenant/library/${created.id}/thumb` : null,
+        } as unknown as LibraryItemView;
+        const folderMatches =
+          folderSel === "all" || (folderSel === "none" ? !item.folderId : item.folderId === folderSel);
+        if (!folderMatches || (kind !== "all" && item.mediaKind !== kind) || q || activeTagIds.length > 0) return;
+        setItems((prev) => (prev.some((i) => i.id === item.id) ? prev : [item, ...prev]));
+      }),
+    [uploadManager, storageConfigured, folderSel, kind, q, activeTagIds]
+  );
+
+  // Video/audio processing runs in the media-worker after upload; keep the
+  // cards (and an open drawer) current while anything is queued or converting.
+  useProcessingPoll(items, (patch) =>
+    setItems((prev) => prev.map((i) => (i.id === patch.id ? { ...i, ...patch } : i)))
+  );
+
   const openItem = items.find((i) => i.id === openId) ?? null;
 
   function toggleSelect(id: string, e?: React.MouseEvent) {
@@ -223,6 +251,7 @@ export function LibraryClient({
   const tree = useMemo(() => buildFolderTree(folders), [folders]);
   const folderOptions: Named[] = folders.map((f) => ({ id: f.id, name: f.name }));
   const overQuota = storage.used + storage.reserved >= storage.quota;
+  const availableBytes = Math.max(0, storage.quota - storage.used - storage.reserved);
   const hasFilters = !!q || kind !== "all" || activeTagIds.length > 0 || folderSel !== "all";
   const currentFolderId = folderSel !== "all" && folderSel !== "none" ? folderSel : null;
   const uploadPct =
@@ -432,6 +461,7 @@ export function LibraryClient({
           {canWrite ? (
             <UploadDropzone
               defaultMeta={{ folderId: currentFolderId }}
+              availableBytes={availableBytes}
               disabled={!storageConfigured || overQuota}
               disabledReason={
                 !storageConfigured
@@ -535,6 +565,7 @@ export function LibraryClient({
             storageConfigured={storageConfigured}
             overQuota={overQuota}
             quotaBytes={storage.quota}
+            availableBytes={availableBytes}
             onShowQueue={() => setTab("uploads")}
           />
           <NewFolderDialog

@@ -48,24 +48,34 @@ export function MediaViewer({
 }) {
   // Access is checked before kind: a locked item shows the paywall regardless
   // of what it is, and never receives a playback URL to begin with.
-  if (payload.access.state !== "open" || !payload.playbackUrl) {
+  if (payload.access.state !== "open") {
     return <LockedOverlay payload={payload} thumbUrl={thumbUrl} />;
   }
 
   // Resolved, not raw: an upload stored as OTHER because its Content-Type was
   // generic still opens in the right viewer. See resolveMediaKind.
-  switch (resolveMediaKind(payload.item)) {
-    case "VIDEO":
-      return (
-        <VideoPlayer
-          payload={payload}
-          autoPlay={autoPlay}
-          compact={compact}
-          onWatchedFraction={onWatchedFraction}
-        />
-      );
+  const kind = resolveMediaKind(payload.item);
+
+  // Video may have no original URL yet still play (HLS stream) or be
+  // processing; the player owns those states. Everything else needs the file.
+  if (kind === "VIDEO") {
+    return (
+      <VideoPlayer
+        payload={payload}
+        autoPlay={autoPlay}
+        compact={compact}
+        onWatchedFraction={onWatchedFraction}
+        onUnavailable={onUnavailable}
+      />
+    );
+  }
+  if (!payload.playbackUrl) {
+    return <LockedOverlay payload={payload} thumbUrl={thumbUrl} />;
+  }
+
+  switch (kind) {
     case "AUDIO":
-      return <AudioPlayer payload={payload} onWatchedFraction={onWatchedFraction} />;
+      return <AudioPlayer payload={payload} onWatchedFraction={onWatchedFraction} onUnavailable={onUnavailable} />;
     case "PDF":
       return <PdfViewer payload={payload} onPageChange={onPageChange} onUnavailable={onUnavailable} />;
     case "IMAGE":

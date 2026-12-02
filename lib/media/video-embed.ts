@@ -20,6 +20,8 @@ export type VideoEmbed = {
   provider: VideoProvider;
   /** Provider video id; empty for `file`. */
   id: string;
+  /** Vimeo privacy hash for unlisted videos (vimeo.com/<id>/<hash>). */
+  hash?: string | null;
   /** What to put in the iframe (`youtube`/`vimeo`) or the `<video>` (`file`). */
   src: string;
   /** Deep-link offset in seconds, 0 when none was given. */
@@ -84,12 +86,20 @@ function youtubeIdFrom(url: URL): string | null {
   return null;
 }
 
-function vimeoIdFrom(url: URL): string | null {
+function vimeoIdFrom(url: URL): { id: string; hash: string | null } | null {
   if (!VIMEO_HOSTS.has(url.hostname.toLowerCase())) return null;
   const segments = url.pathname.split("/").filter(Boolean);
-  // vimeo.com/<id>, vimeo.com/channels/x/<id>, player.vimeo.com/video/<id>
-  const last = segments[segments.length - 1];
-  return last && /^\d+$/.test(last) ? last : null;
+  // Unlisted videos carry a privacy hash after the id: vimeo.com/<id>/<hash>,
+  // or ?h=<hash> on player links. Without it the embed refuses to play.
+  const hashParam = url.searchParams.get("h");
+  for (let i = segments.length - 1; i >= 0; i--) {
+    if (/^\d+$/.test(segments[i])) {
+      const next = segments[i + 1];
+      const hash = hashParam ?? (next && /^[0-9a-f]{6,}$/i.test(next) ? next : null);
+      return { id: segments[i], hash };
+    }
+  }
+  return null;
 }
 
 /**
@@ -117,7 +127,8 @@ export function parseVideoUrl(raw: string): VideoEmbed | null {
     // tracking/playlist noise that changes what plays. `enablejsapi` is not
     // optional — it is how the player reports progress, which is what makes the
     // lesson completable.
-    const params = new URLSearchParams({ enablejsapi: "1", rel: "0", modestbranding: "1" });
+    // playsinline: without it iPhones force native fullscreen on play.
+    const params = new URLSearchParams({ enablejsapi: "1", rel: "0", modestbranding: "1", playsinline: "1" });
     if (start > 0) params.set("start", String(start));
     return {
       provider: "youtube",
@@ -130,18 +141,21 @@ export function parseVideoUrl(raw: string): VideoEmbed | null {
     };
   }
 
-  const vimeoId = vimeoIdFrom(url);
-  if (vimeoId) {
-    const params = new URLSearchParams();
-    if (start > 0) params.set("#t", `${start}s`);
+  const vimeo = vimeoIdFrom(url);
+  if (vimeo) {
+    const params = new URLSearchParams({ playsinline: "1", dnt: "1" });
+    if (vimeo.hash) params.set("h", vimeo.hash);
+    // The start time is a FRAGMENT on Vimeo (#t=90s), not a query parameter.
+    const fragment = start > 0 ? `#t=${start}s` : "";
     return {
       provider: "vimeo",
-      id: vimeoId,
-      src: `https://player.vimeo.com/video/${vimeoId}${params.size ? `?${params}` : ""}`,
+      id: vimeo.id,
+      hash: vimeo.hash,
+      src: `https://player.vimeo.com/video/${vimeo.id}?${params}${fragment}`,
       startSeconds: start,
-      // No player API is loaded for Vimeo, so playback cannot be observed.
-      // Gating completion on it would strand the learner.
-      hasProgressSignal: false,
+      // Observed through Vimeo's postMessage player API (video-lesson-player).
+      // If the player never answers, the lesson falls back to the dwell clock.
+      hasProgressSignal: true,
       thumbnailUrl: null,
       label: "Vimeo",
     };

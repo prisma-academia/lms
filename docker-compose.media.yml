@@ -1,0 +1,61 @@
+# Local development stack for the media pipeline (docs/media-pipeline.md):
+#   s3           S3-compatible storage (RustFS) on :9100 (API) and :9101 (console)
+#   media-worker services/media-worker, polling the dev server on the host
+#
+#   docker compose -f docker-compose.media.yml up -d --build
+#   npx tsx scripts/dev-s3-init.ts            # bucket + anonymous-read policy (+ CORS), idempotent
+#   docker compose -f docker-compose.media.yml logs -f media-worker
+#   docker compose -f docker-compose.media.yml run --rm --no-deps media-worker node src/cli.ts video /samples/a.mp4 /samples/out-a
+#   docker compose -f docker-compose.media.yml down          # keeps the s3-data volume
+#
+# Production runs MinIO; locally any S3-compatible store does. RustFS is used
+# because MinIO no longer publishes images on Docker Hub. Ports default to
+# 9100/9101 so they don't collide with other local projects on 9000/9001.
+#
+# The app's .env for this stack: S3_ENDPOINT=http://localhost:9100, S3_BUCKET=lms,
+# S3_ACCESS_KEY_ID=lmsdevaccess, S3_SECRET_ACCESS_KEY=lmsdevsecret123, S3_FORCE_PATH_STYLE=true,
+# and MEDIA_WORKER_TOKEN equal to the value below.
+
+name: lms-media
+
+services:
+  s3:
+    image: ${S3_IMAGE:-rustfs/rustfs:latest}
+    environment:
+      RUSTFS_ACCESS_KEY: lmsdevaccess
+      RUSTFS_SECRET_KEY: lmsdevsecret123
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "${S3_API_PORT:-9100}:9000"
+      - "${S3_CONSOLE_PORT:-9101}:9001"
+    volumes:
+      - s3-data:/data
+    restart: unless-stopped
+
+  media-worker:
+    build: ./services/media-worker
+    image: lms-media-worker:dev
+    depends_on:
+      - s3
+    environment:
+      APP_URL: http://host.docker.internal:${LMS_DEV_PORT:-3010}
+      MEDIA_WORKER_TOKEN: ${MEDIA_WORKER_TOKEN:-dev-media-worker-token-0123456789abcdef}
+      S3_ENDPOINT: http://s3:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: lms
+      S3_ACCESS_KEY_ID: lmsdevaccess
+      S3_SECRET_ACCESS_KEY: lmsdevsecret123
+      S3_FORCE_PATH_STYLE: "true"
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      POLL_MS: ${POLL_MS:-5000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Test media for the CLI (generated locally, git-ignored).
+      - ./services/media-worker/dev/samples:/samples
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  s3-data:

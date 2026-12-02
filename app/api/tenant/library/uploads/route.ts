@@ -15,7 +15,11 @@ import {
 import { assertStorageQuota, reserveStorage } from "@/lib/storage/quota";
 import { mediaKindForContentType } from "@/lib/media/kind";
 
-/** How long a half-finished upload may sit before the reconcile job reclaims it. */
+/**
+ * How long a half-finished upload may sit idle before the reconcile job
+ * reclaims it. Each recorded part slides this forward (see [id]/parts), so it
+ * bounds inactivity, not the length of a slow upload.
+ */
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 const CreateBody = z.object({
@@ -115,7 +119,15 @@ export async function GET() {
   try {
     const actor = await requireTenantActor(PERMISSIONS.TENANT_LIBRARY_WRITE.key);
     const sessions = await prisma.libraryUpload.findMany({
-      where: { tenantId: actor.tenantId, status: "PENDING", createdById: actor.userId },
+      // Expired sessions stay PENDING until the reconcile sweep marks them, but
+      // every part call on them already answers 410 — listing one would offer
+      // the user a Resume that can only fail.
+      where: {
+        tenantId: actor.tenantId,
+        status: "PENDING",
+        createdById: actor.userId,
+        expiresAt: { gt: new Date() },
+      },
       orderBy: { createdAt: "desc" },
       take: 50,
       include: { parts: { select: { partNumber: true, etag: true, sizeBytes: true } } },

@@ -12,9 +12,10 @@ import { formatBytes, formatDuration } from "@/lib/media/format";
 import { MEDIA_KIND_LABEL } from "@/lib/media/kind";
 
 /**
- * Fetched client-side rather than on the server: the playback URL is signed
- * with a 15-minute TTL, and a server-rendered page can sit in a tab (or a
- * bfcache entry) long past that, leaving a dead player with no way to refresh.
+ * Fetched client-side rather than on the server: every URL in the payload is
+ * signed and short-lived, and a server-rendered page can sit in a tab (or a
+ * bfcache entry) long past that. The player refreshes its own URLs through
+ * `payload.refreshUrl`; the download link is signed as an attachment.
  */
 export function MediaDetail({ id }: { id: string }) {
   const [payload, setPayload] = useState<MediaPayload | null>(null);
@@ -84,10 +85,9 @@ export function MediaDetail({ id }: { id: string }) {
         </div>
       ) : null}
 
-      {payload.access.state === "open" && payload.access.canDownload && payload.playbackUrl ? (
+      {payload.access.state === "open" && payload.access.canDownload && payload.downloadUrl ? (
         <a
-          href={payload.playbackUrl}
-          download={item.name}
+          href={payload.downloadUrl}
           className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-[10px] border-2 border-border bg-card px-4 py-2 text-sm font-bold shadow-sm outline-none transition-transform [touch-action:manipulation] hover:-translate-y-px focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px"
         >
           <Icon name="download" className="size-4" aria-hidden /> Download

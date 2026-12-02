@@ -42,6 +42,18 @@ const schema = z.object({
     .string()
     .optional()
     .transform((v) => (v == null ? undefined : v !== "false")),
+  // Media pipeline (docs/media-pipeline.md). The media-worker service presents
+  // this token on /api/internal/media/*. Unset = no processing: uploads stay
+  // progressive-only and the internal routes answer 404.
+  MEDIA_WORKER_TOKEN: z.string().min(24).optional(),
+  // Kill switch: "false" stops new jobs being queued without unsetting the token.
+  MEDIA_PROCESSING_ENABLED: z
+    .string()
+    .optional()
+    .transform((v) => v !== "false"),
+  // Playback TTLs in seconds. Only worth changing to test expiry recovery.
+  MEDIA_TOKEN_TTL_SECONDS: z.coerce.number().int().min(30).max(86_400).default(4 * 3600),
+  MEDIA_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(7 * 86_400).default(6 * 3600),
   // i18n
   DEFAULT_LOCALE: z.string().min(2).default("en"),
   SUPPORTED_LOCALES: z

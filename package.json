@@ -52,6 +52,10 @@
     "verify:webhooks": "tsx scripts/verify-webhooks.ts",
     "verify:api-keys": "tsx scripts/verify-api-keys.ts",
     "verify:integrations": "tsx scripts/verify-integrations.ts",
+    "verify:watch-ranges": "tsx scripts/verify-watch-ranges.ts",
+    "verify:hls-rewrite": "tsx scripts/verify-hls-rewrite.ts",
+    "verify:subtitles": "tsx scripts/verify-subtitles.ts",
+    "verify:media-jobs": "tsx scripts/verify-media-jobs.ts",
     "jobs:expire-trials": "tsx scripts/jobs.ts expire-trials",
     "jobs:trial-reminders": "tsx scripts/jobs.ts trial-reminders",
     "jobs:exam-autosubmit": "tsx scripts/jobs.ts exam-autosubmit",
@@ -59,8 +63,9 @@
     "jobs:exam-reminders": "tsx scripts/jobs.ts exam-reminders",
     "jobs:deliver-webhooks": "tsx scripts/jobs.ts deliver-webhooks",
     "jobs:prune-api-logs": "tsx scripts/jobs.ts prune-api-logs",
-    "jobs:reconcile-storage": "tsx -e \"import { reconcileStorage } from './lib/jobs/reconcile-storage'; reconcileStorage().then(n => console.log('Updated', n)).catch(e => { console.error(e); process.exit(1); })\"",
-    "jobs:prune-uploads": "tsx -e \"import { pruneUploadSessions } from './lib/jobs/reconcile-storage'; pruneUploadSessions().then(n => console.log('Pruned', n)).catch(e => { console.error(e); process.exit(1); })\""
+    "jobs:reconcile-storage": "tsx scripts/jobs.ts reconcile-storage",
+    "jobs:prune-uploads": "tsx scripts/jobs.ts prune-uploads",
+    "media:backfill": "tsx scripts/jobs.ts media-backfill"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1047.0",
@@ -102,6 +107,7 @@
     "date-fns": "^4.1.0",
     "date-fns-tz": "^3.2.0",
     "dotenv": "^17.4.2",
+    "hls.js": "^1.7.4",
     "katex": "^0.16.47",
     "mastra": "^1.19.0",
     "next": "16.2.6",

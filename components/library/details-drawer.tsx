@@ -22,6 +22,8 @@ import { useToast } from "@/components/ui/toast";
 import { MEDIA_KIND_LABEL } from "@/lib/media/kind";
 import { AssignmentPicker } from "./assignment-picker";
 import { MediaThumb } from "./media-card";
+import { ProcessingPanel } from "./processing";
+import { CaptionsManager } from "./captions-manager";
 import type { GrantView, LibraryItemView, Named, LibraryTagRef } from "./types";
 
 type Visibility = "private" | "public" | "paid";
@@ -171,7 +173,10 @@ function DetailsBody({
             aria-label={`Preview ${draft.title || draft.name}`}
             className="group relative block w-full rounded-[8px] outline-none focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <MediaThumb item={draft} className="aspect-video w-full" />
+            <MediaThumb
+              item={{ ...draft, thumbUrl: item.thumbUrl, processingStatus: item.processingStatus, processingProgress: item.processingProgress }}
+              className="aspect-video w-full"
+            />
             <span className="absolute inset-0 flex items-center justify-center rounded-[8px] bg-black/0 transition-colors group-hover:bg-black/45">
               <span className="flex items-center gap-1.5 rounded-[8px] border-2 border-border bg-card px-2.5 py-1 text-xs font-bold opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Icon name="eye" className="size-4" /> Preview
@@ -188,17 +193,32 @@ function DetailsBody({
           <div className="grid grid-cols-2 gap-2 text-xs">
             <Fact label="Type" value={MEDIA_KIND_LABEL[draft.mediaKind]} />
             <Fact label="Size" value={formatBytes(draft.sizeBytes)} />
-            {draft.durationSeconds ? (
-              <Fact label="Duration" value={formatDuration(draft.durationSeconds)} />
+            {item.durationSeconds ? (
+              <Fact label="Duration" value={formatDuration(item.durationSeconds)} />
             ) : null}
-            {formatDimensions(draft.width, draft.height) ? (
-              <Fact label="Dimensions" value={formatDimensions(draft.width, draft.height)!} />
+            {formatDimensions(item.width, item.height) ? (
+              <Fact label="Dimensions" value={formatDimensions(item.width, item.height)!} />
             ) : null}
             <Fact label="Added" value={formatDate(draft.createdAt, formatContext)} />
             {(draft._count?.entitlements ?? 0) > 0 ? (
               <Fact label="Purchases" value={String(draft._count!.entitlements)} />
             ) : null}
           </div>
+
+          <ProcessingPanel
+            // Live fields from the (polled) item; the rest from the draft.
+            item={{
+              ...draft,
+              processingStatus: item.processingStatus,
+              processingProgress: item.processingProgress,
+              processingError: item.processingError,
+            }}
+            canWrite={canWrite}
+            onChanged={(patch) => {
+              setLocal(patch);
+              onChanged(patch);
+            }}
+          />
 
           <FormField label="Title" htmlFor="d-title">
             <TextInput
@@ -335,6 +355,8 @@ function DetailsBody({
               </FormField>
             </div>
           ) : null}
+
+          {draft.mediaKind === "VIDEO" ? <CaptionsManager itemId={item.id} canWrite={canWrite} /> : null}
 
           <div className="border-t-2 border-border pt-4">
             <div className="mb-2 flex items-center gap-2">

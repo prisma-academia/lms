@@ -5,6 +5,8 @@ import { audit, requestMeta } from "@/lib/auth/audit";
 import { ok } from "@/lib/api/respond";
 import { handleError, DomainError } from "@/lib/api/errors";
 import { requireCsrf } from "@/lib/api/csrf-guard";
+import { enqueueMediaJob } from "@/lib/media/jobs";
+import { logger } from "@/lib/logger";
 import { completeMultipartUpload, headObjectSize, deleteObject } from "@/lib/storage/s3";
 import {
   settleStorageReservation,
@@ -32,6 +34,12 @@ const Body = z.object({
   priceCents: z.number().int().min(0).nullable().optional(),
   currency: z.string().length(3).nullable().optional(),
 });
+
+/** S3 (and MinIO) report an upload id it no longer knows as NoSuchUpload. */
+function isNoSuchUpload(err: unknown): boolean {
+  const e = err as { name?: string; Code?: string } | null;
+  return e?.name === "NoSuchUpload" || e?.Code === "NoSuchUpload";
+}
 
 /** Blank strings arrive from cleared form fields; store them as "unset". */
 function trimmed(v: string | null | undefined): string | null | undefined {
@@ -92,16 +100,35 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       }
     }
 
-    await completeMultipartUpload({
-      key: session.key,
-      uploadId: session.uploadId,
-      parts: session.parts.map((p) => ({ partNumber: p.partNumber, etag: p.etag })),
-    });
+    // Same rule as PATCH /api/tenant/library/[id]: a paid item needs a price, or
+    // it is unbuyable and effectively invisible. Checked before S3 is touched
+    // so the session stays PENDING and the uploader can fix the price and retry.
+    if (body.isFree === false && (body.priceCents == null || body.priceCents <= 0)) {
+      throw new DomainError(400, "price_required", "A paid item needs a price above zero.");
+    }
+
+    // Size measured while recovering from NoSuchUpload, so it is not asked twice.
+    let headBytes: number | null = null;
+    try {
+      await completeMultipartUpload({
+        key: session.key,
+        uploadId: session.uploadId,
+        parts: session.parts.map((p) => ({ partNumber: p.partNumber, etag: p.etag })),
+      });
+    } catch (err) {
+      // A previous attempt can complete the S3 side and then die before the
+      // item row is written (a timeout, a restart). S3 forgets an upload id
+      // once it completes, so every retry would hit NoSuchUpload and the file
+      // could never be committed. If the object is there, carry on from it.
+      if (!isNoSuchUpload(err)) throw err;
+      headBytes = await headObjectSize(session.key).catch(() => null);
+      if (headBytes == null) throw err;
+    }
 
     // Authoritative size. A client can under-declare totalBytes to slip past the
     // quota check at create time, so the real size is measured here and the
     // object is discarded if it does not fit.
-    const actualBytes = await headObjectSize(session.key);
+    const actualBytes = headBytes ?? (await headObjectSize(session.key));
     const { storageUsedBytes, storageQuotaBytes, storageReservedBytes } = await getTenantStorage(
       actor.tenantId
     );
@@ -166,7 +193,25 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       userAgent: meta.userAgent,
     });
 
-    return ok({ item: { ...item, sizeBytes: Number(item.sizeBytes) } }, undefined, 201);
+    // Video and audio go to the media-worker (docs/media-pipeline.md). Never
+    // fails the upload: an item that could not be queued still plays as uploaded.
+    const queued = await enqueueMediaJob(item).catch((err) => {
+      logger.error({ err, itemId: item.id }, "media_enqueue_failed");
+      return false;
+    });
+
+    return ok(
+      {
+        item: {
+          ...item,
+          sizeBytes: Number(item.sizeBytes),
+          derivedBytes: Number(item.derivedBytes),
+          processingStatus: queued ? "QUEUED" : item.processingStatus,
+        },
+      },
+      undefined,
+      201
+    );
   } catch (e) {
     return handleError(e);
   }

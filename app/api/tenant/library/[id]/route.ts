@@ -5,8 +5,9 @@ import { ok } from "@/lib/api/respond";
 import { handleError, DomainError } from "@/lib/api/errors";
 import { requireCsrf } from "@/lib/api/csrf-guard";
 import { recordStorageDelta } from "@/lib/storage/quota";
-import { deleteObject } from "@/lib/storage/s3";
+import { deleteObject, deletePrefix } from "@/lib/storage/s3";
 import { logger } from "@/lib/logger";
+import { cancelMediaJobs, outputPrefixFor } from "@/lib/media/jobs";
 
 const PatchBody = z.object({
   name: z.string().min(1).max(300).optional(),
@@ -86,22 +87,43 @@ export async function DELETE(request: Request, ctx: { params: Promise<{ id: stri
     await requireCsrf(request);
     const actor = await requireTenantActor(PERMISSIONS.TENANT_LIBRARY_WRITE.key);
     const { id } = await ctx.params;
-    const item = await prisma.libraryItem.findFirst({ where: { id, tenantId: actor.tenantId } });
+    const item = await prisma.libraryItem.findFirst({
+      where: { id, tenantId: actor.tenantId },
+      include: {
+        tracks: { select: { key: true } },
+        lessons: { select: { id: true } },
+      },
+    });
     if (!item) throw new DomainError(404, "not_found", "Library item not found.");
+
+    // A running worker learns on its next heartbeat (409) and stops.
+    await cancelMediaJobs(id);
+
+    // Lessons keep existing with no file rather than disappearing; clearing the
+    // copied assetKey stops them pointing at an object that is about to go.
+    if (item.lessons.length > 0) {
+      await prisma.lesson.updateMany({ where: { libraryItemId: id }, data: { assetKey: null } });
+    }
     await prisma.libraryItem.delete({ where: { id } });
 
-    // Delete the object itself, not just the row. Previously only the counter
-    // was decremented, so the next reconcile pass — which sums what is actually
-    // in the bucket — silently re-inflated storageUsedBytes and the bytes were
-    // never reclaimed.
+    // Delete the objects, not just the row: reconcile sums what is actually in
+    // the bucket, so orphans would silently re-inflate storageUsedBytes.
     await deleteObject(item.key).catch((e) => {
-      logger.warn({ err: e, key: item.key }, "library: object delete failed; reconcile will retry");
+      logger.warn({ err: e, key: item.key }, "library: object delete failed");
     });
-    if (item.posterKey) {
+    // Everything the media-worker produced (poster, HLS ladder) lives under
+    // the item's own folder.
+    await deletePrefix(outputPrefixFor(actor.tenantId, id)).catch((e) => {
+      logger.warn({ err: e, itemId: id }, "library: derived media delete failed");
+    });
+    if (item.posterKey && !item.posterKey.startsWith(outputPrefixFor(actor.tenantId, id))) {
       await deleteObject(item.posterKey).catch(() => {});
     }
-    await recordStorageDelta(actor.tenantId, -item.sizeBytes);
-    return ok({ deleted: true });
+    for (const t of item.tracks) {
+      await deleteObject(t.key).catch(() => {});
+    }
+    await recordStorageDelta(actor.tenantId, -(item.sizeBytes + item.derivedBytes));
+    return ok({ deleted: true, detachedLessons: item.lessons.length });
   } catch (e) {
     return handleError(e);
   }

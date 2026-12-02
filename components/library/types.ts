@@ -24,6 +24,10 @@ export type LibraryItemView = {
   currency: string | null;
   thumbUrl: string | null;
   createdAt: string;
+  /** Media-worker state for video/audio (docs/media-pipeline.md). */
+  processingStatus?: "NONE" | "QUEUED" | "PROCESSING" | "READY" | "FAILED";
+  processingProgress?: number | null;
+  processingError?: string | null;
   _count?: { grants: number; entitlements: number };
 };
 

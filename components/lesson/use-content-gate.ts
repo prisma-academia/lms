@@ -82,7 +82,12 @@ export function useContentGate(opts: {
   // already a fact about the lesson currently on screen.
   const preCredited = initialMediaFraction >= MEDIA_COMPLETE_FRACTION;
 
-  const consumed = preCredited || consumedFor === lessonId;
+  // A video lesson whose playback cannot be observed (provider without a
+  // signal, embed blocked, file unplayable) has nothing left to "consume":
+  // the dwell clock alone carries it. Without this it could never complete.
+  const dwellOnlyVideo = contentType === "VIDEO_URL" && !isTimedMedia;
+
+  const consumed = preCredited || dwellOnlyVideo || consumedFor === lessonId;
   const elapsed = dwell.lesson === lessonId ? dwell.seconds : 0;
 
   const latch = useCallback(() => setConsumedFor(lessonId), [lessonId]);
@@ -161,7 +166,7 @@ export function useContentGate(opts: {
     if (!consumed) {
       if (contentType === "QUIZ") return "Pass this quiz to continue.";
       if (contentType === "EXAM") return "Pass this exam to continue (once your result is released).";
-      if (isTimedMedia) return "Watch to the end to continue.";
+      if (isTimedMedia) return "Watch the video to continue — skipped parts don't count.";
       if (isPaged) return "Read to the last page to continue.";
       if (scrollGate) return "Scroll to the end of the lesson to continue.";
       return "Open the file, then mark this complete.";
