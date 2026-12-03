@@ -1,9 +1,11 @@
-import { prisma } from "@/lib/db/client";
 import { requireTenantActor, PERMISSIONS } from "@/lib/auth/guards";
 import { ok } from "@/lib/api/respond";
-import { DomainError, handleError } from "@/lib/api/errors";
+import { handleError } from "@/lib/api/errors";
 import { requireCsrf } from "@/lib/api/csrf-guard";
-import { assertCidrs, auditExam, findExam, sittingDTOs, sittingWriteSchema } from "@/lib/exams/admin";
+import { requestMeta } from "@/lib/auth/audit";
+import { staffActor } from "@/lib/courses/actor";
+import { findExam, sittingDTOs } from "@/lib/exams/admin";
+import { createExamSitting } from "@/lib/exams/service";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -23,27 +25,7 @@ export async function POST(request: Request, ctx: Ctx) {
     await requireCsrf(request);
     const actor = await requireTenantActor(PERMISSIONS.TENANT_EXAMS_WRITE.key);
     const { id } = await ctx.params;
-    const body = sittingWriteSchema.parse(await request.json());
-    await findExam(actor.tenantId, id);
-    const ipAllowlist = assertCidrs(body.ipAllowlist) ?? [];
-    if (body.startsAt && body.endsAt && body.endsAt <= body.startsAt) {
-      throw new DomainError(400, "invalid_window", "The sitting must end after it starts.");
-    }
-    const sitting = await prisma.examSitting.create({
-      data: {
-        tenantId: actor.tenantId,
-        examId: id,
-        name: body.name,
-        startsAt: body.startsAt ?? null,
-        endsAt: body.endsAt ?? null,
-        venue: body.venue ?? null,
-        capacity: body.capacity ?? null,
-        ipAllowlist,
-      },
-    });
-    await auditExam(actor, request, "exam.sitting.create", { type: "ExamSitting", id: sitting.id }, {
-      after: { examId: id, ...body, ipAllowlist },
-    });
+    const sitting = await createExamSitting(staffActor(actor, requestMeta(request)), id, await request.json());
     return ok({ id: sitting.id }, undefined, 201);
   } catch (e) {
     return handleError(e);

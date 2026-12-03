@@ -1,0 +1,10 @@
+node_modules/
+out/
+# generated narration and imported clips (regenerate with npm run tts / the render CLI)
+public/audio/*
+!public/audio/.gitkeep
+public/clips/_imported/
+*.log
+
+# Screen recordings of third-party sites: re-record with `npm run record -- ../recorder/steps/<file>.json`.
+public/clips/*.mp4

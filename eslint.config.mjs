@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The agent harness (Remotion studio, recorder) is its own package with its own tooling.
+    "harness/**",
     // Vendored pdf.js worker, copied verbatim from node_modules by
     // scripts/copy-pdf-worker.mjs. Not ours to lint or fix.
     "public/pdf.worker.min.mjs",

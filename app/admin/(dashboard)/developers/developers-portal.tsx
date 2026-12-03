@@ -8,11 +8,13 @@ import { WebhooksTab } from "./webhooks-tab";
 import { LogsTab } from "./logs-tab";
 import { UsageTab } from "./usage-tab";
 import { DocsTab } from "./docs-tab";
+import { McpTab } from "./mcp-tab";
 
-export type PortalTab = "keys" | "webhooks" | "logs" | "usage" | "docs";
+export type PortalTab = "keys" | "agents" | "webhooks" | "logs" | "usage" | "docs";
 
 const OPTIONS: { value: PortalTab; label: string }[] = [
   { value: "keys", label: "API keys" },
+  { value: "agents", label: "AI agents (MCP)" },
   { value: "webhooks", label: "Webhooks" },
   { value: "logs", label: "Logs" },
   { value: "usage", label: "Usage" },
@@ -25,6 +27,7 @@ export function DevelopersPortal(props: {
   initialEndpoints: EndpointView[];
   canWrite: boolean;
   apiBase: string;
+  mcpUrl: string;
   webhooksAvailable: boolean;
 }) {
   const [tab, setTab] = useState<PortalTab>(props.initialTab);
@@ -44,6 +47,9 @@ export function DevelopersPortal(props: {
         <Segmented ariaLabel="Developer sections" options={OPTIONS} value={tab} onChange={choose} />
       </div>
       {tab === "keys" ? <KeysTab keys={keys} onKeysChange={setKeys} canWrite={props.canWrite} /> : null}
+      {tab === "agents" ? (
+        <McpTab mcpUrl={props.mcpUrl} canWrite={props.canWrite} onKeyCreated={(k) => setKeys((cur) => [k, ...cur])} />
+      ) : null}
       {tab === "webhooks" ? (
         <WebhooksTab initialEndpoints={props.initialEndpoints} canWrite={props.canWrite} available={props.webhooksAvailable} />
       ) : null}

@@ -1,0 +1,18 @@
+{
+  "output": "../../video-studio/public/clips/mcp-homepage.mp4",
+  "browser": "chrome",
+  "colorScheme": "dark",
+  "viewport": {"width": 1920, "height": 1080},
+  "steps": [
+    {"action": "goto", "url": "https://modelcontextprotocol.io"},
+    {"action": "wait", "ms": 2000},
+    {"action": "scroll", "by": 650, "durationMs": 1800},
+    {"action": "wait", "ms": 1200},
+    {"action": "scroll", "by": 650, "durationMs": 1800},
+    {"action": "wait", "ms": 1200},
+    {"action": "scroll", "by": 650, "durationMs": 1800},
+    {"action": "wait", "ms": 1200},
+    {"action": "scroll", "to": "top", "durationMs": 1600},
+    {"action": "wait", "ms": 1000}
+  ]
+}

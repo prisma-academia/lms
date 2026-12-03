@@ -1,0 +1,450 @@
+{
+  "title": "How the Model Context Protocol works",
+  "subtitle": "Hosts, clients, servers and the messages between them",
+  "course": "Building AI Agents with MCP",
+  "posterSec": 2.5,
+  "scenes": [
+    {
+      "type": "title",
+      "durationSec": 7,
+      "kicker": "Module 2 · MCP architecture",
+      "title": "How the Model Context Protocol works",
+      "subtitle": "Hosts, clients, servers and the messages between them",
+      "meta": [
+        "Building AI Agents with MCP",
+        "Lesson 2.1"
+      ],
+      "caption": "Welcome back. In this lesson we open up the Model Context Protocol and see how it fits together."
+    },
+    {
+      "type": "callout",
+      "durationSec": 11,
+      "variant": "info",
+      "title": "One protocol between AI apps and the outside world",
+      "text": "MCP is an open standard for connecting AI applications to tools, data sources and workflows.",
+      "caption": "MCP is an open standard, introduced by Anthropic in late 2024, for connecting AI applications to tools and data. The docs call it a USB-C port for AI."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 13,
+      "kicker": "Why it exists",
+      "heading": "From M×N integrations to M+N",
+      "points": [
+        {
+          "text": "Every AI app used to need custom glue for every tool",
+          "sub": "M apps × N tools = M×N integrations to build and maintain"
+        },
+        {
+          "text": "Build an MCP server once, use it from any MCP host",
+          "sub": "Claude, IDEs, agent frameworks, your own app"
+        },
+        {
+          "text": "Build an MCP client once, reach every MCP server",
+          "sub": "GitHub, databases, file systems, internal APIs"
+        }
+      ],
+      "caption": "Before MCP, every AI application needed custom glue code for every tool. With a shared protocol, you write a server once and any MCP host can use it, and one client reaches every server."
+    },
+    {
+      "type": "diagram",
+      "durationSec": 15,
+      "kicker": "Architecture",
+      "heading": "Host, clients and servers",
+      "nodes": [
+        {
+          "id": "host",
+          "label": "MCP Host",
+          "sub": "Claude, IDEs, agents",
+          "x": 13,
+          "y": 50,
+          "w": 360
+        },
+        {
+          "id": "c1",
+          "label": "MCP Client",
+          "sub": "connection 1",
+          "x": 43,
+          "y": 20,
+          "tone": "accent2"
+        },
+        {
+          "id": "c2",
+          "label": "MCP Client",
+          "sub": "connection 2",
+          "x": 43,
+          "y": 80,
+          "tone": "accent2"
+        },
+        {
+          "id": "s1",
+          "label": "GitHub server",
+          "sub": "remote, over HTTP",
+          "x": 82,
+          "y": 20,
+          "tone": "accent3"
+        },
+        {
+          "id": "s2",
+          "label": "Postgres server",
+          "sub": "local, over stdio",
+          "x": 82,
+          "y": 80,
+          "tone": "accent3"
+        }
+      ],
+      "edges": [
+        {
+          "from": "host",
+          "to": "c1",
+          "label": "creates"
+        },
+        {
+          "from": "host",
+          "to": "c2",
+          "label": "creates"
+        },
+        {
+          "from": "c1",
+          "to": "s1",
+          "label": "1 : 1",
+          "bidirectional": true,
+          "flow": true,
+          "tone": "accent2"
+        },
+        {
+          "from": "c2",
+          "to": "s2",
+          "label": "1 : 1",
+          "bidirectional": true,
+          "flow": true,
+          "tone": "accent2"
+        }
+      ],
+      "caption": "There are three roles. The host is the AI application the user works in. For each server, the host creates a client, and each client talks to exactly one server. Servers expose the capabilities."
+    },
+    {
+      "type": "split",
+      "durationSec": 13,
+      "kicker": "Wire format",
+      "heading": "Every message is JSON-RPC 2.0",
+      "points": [
+        "Requests carry an id and get exactly one response",
+        "Responses hold a result, with a resultType, or an error",
+        "Notifications are one-way: no id, no reply"
+      ],
+      "diagram": {
+        "nodes": [
+          {
+            "id": "client",
+            "label": "Client",
+            "x": 12,
+            "y": 50
+          },
+          {
+            "id": "server",
+            "label": "Server",
+            "x": 88,
+            "y": 50,
+            "tone": "accent3"
+          }
+        ],
+        "edges": [
+          {
+            "from": "client",
+            "to": "server",
+            "label": "request  id: 1",
+            "curve": 0.5,
+            "flow": true
+          },
+          {
+            "from": "server",
+            "to": "client",
+            "label": "response  id: 1",
+            "curve": 0.5,
+            "flow": true,
+            "tone": "accent2"
+          },
+          {
+            "from": "client",
+            "to": "server",
+            "label": "notification",
+            "dashed": true,
+            "tone": "accent3"
+          }
+        ]
+      },
+      "caption": "On the wire, MCP speaks JSON-RPC 2.0. A request carries an id and gets exactly one response, with a result or an error. A notification is one-way and gets no reply."
+    },
+    {
+      "type": "code",
+      "durationSec": 14,
+      "kicker": "Protocol 2026-07-28",
+      "heading": "No handshake: context in every request",
+      "filename": "client → server",
+      "language": "json",
+      "code": [
+        "{",
+        "  \"jsonrpc\": \"2.0\",",
+        "  \"id\": 1,",
+        "  \"method\": \"tools/list\",",
+        "  \"params\": {",
+        "    \"_meta\": {",
+        "      \"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\",",
+        "      \"io.modelcontextprotocol/clientInfo\": {",
+        "        \"name\": \"my-agent\", \"version\": \"1.0\" },",
+        "      \"io.modelcontextprotocol/clientCapabilities\": {}",
+        "    }",
+        "  }",
+        "}"
+      ],
+      "highlights": [
+        {
+          "from": 4,
+          "note": "Any request can come first: there is no session to set up"
+        },
+        {
+          "from": 7,
+          "note": "The protocol version travels with every request"
+        },
+        {
+          "from": 8,
+          "to": 9,
+          "note": "Who is asking (optional, recommended)"
+        },
+        {
+          "from": 10,
+          "note": "What this client supports, for this request"
+        }
+      ],
+      "caption": "Since the 2026-07-28 revision there is no handshake. Every request carries its own context in _meta: the protocol version, who the client is, and what it supports."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 15,
+      "kicker": "Versions",
+      "heading": "Modern and legacy protocol eras",
+      "numbered": true,
+      "points": [
+        {
+          "text": "Modern (2026-07-28): stateless",
+          "sub": "version and capabilities ride in each request’s _meta"
+        },
+        {
+          "text": "Unsupported version? Error -32022",
+          "sub": "it lists the supported versions; the client retries"
+        },
+        {
+          "text": "server/discover is optional",
+          "sub": "learn versions and capabilities up front"
+        },
+        {
+          "text": "Legacy (2025-11-25 and earlier): initialize",
+          "sub": "initialize → result → notifications/initialized"
+        }
+      ],
+      "caption": "If a server does not support the requested version, it returns an error listing the versions it does, and the client retries. Older servers still open with an initialize handshake, and current SDKs speak both."
+    },
+    {
+      "type": "diagram",
+      "durationSec": 13,
+      "kicker": "Server primitives",
+      "heading": "Tools, resources and prompts",
+      "nodes": [
+        {
+          "id": "server",
+          "label": "MCP Server",
+          "x": 50,
+          "y": 16,
+          "w": 340
+        },
+        {
+          "id": "tools",
+          "label": "Tools",
+          "sub": "model-controlled",
+          "x": 16,
+          "y": 80,
+          "tone": "accent2"
+        },
+        {
+          "id": "resources",
+          "label": "Resources",
+          "sub": "application-controlled",
+          "x": 50,
+          "y": 80,
+          "tone": "accent3"
+        },
+        {
+          "id": "prompts",
+          "label": "Prompts",
+          "sub": "user-controlled",
+          "x": 84,
+          "y": 80,
+          "tone": "success"
+        }
+      ],
+      "edges": [
+        {
+          "from": "server",
+          "to": "tools",
+          "label": "tools/call",
+          "tone": "accent2"
+        },
+        {
+          "from": "server",
+          "to": "resources",
+          "label": "resources/read",
+          "tone": "accent3"
+        },
+        {
+          "from": "server",
+          "to": "prompts",
+          "label": "prompts/get",
+          "tone": "success"
+        }
+      ],
+      "caption": "Servers offer three primitives. Tools are functions the model decides to call. Resources are data, addressed by URIs, that the application pulls into context. Prompts are templates the user picks."
+    },
+    {
+      "type": "code",
+      "durationSec": 12,
+      "kicker": "Calling a tool",
+      "heading": "tools/call in practice",
+      "filename": "tools/call",
+      "language": "json",
+      "code": [
+        "// request: client → server  (_meta omitted)",
+        "{ \"jsonrpc\": \"2.0\", \"id\": 7, \"method\": \"tools/call\",",
+        "  \"params\": { \"name\": \"get_forecast\",",
+        "              \"arguments\": { \"city\": \"Lagos\" } } }",
+        "",
+        "// response: server → client",
+        "{ \"jsonrpc\": \"2.0\", \"id\": 7,",
+        "  \"result\": {",
+        "    \"resultType\": \"complete\",",
+        "    \"content\": [{ \"type\": \"text\", \"text\": \"Lagos: +31°C\" }],",
+        "    \"isError\": false } }"
+      ],
+      "highlights": [
+        {
+          "from": 2,
+          "to": 4,
+          "note": "Tool name plus arguments that match its inputSchema"
+        },
+        {
+          "from": 7,
+          "note": "Same id: this answers request 7"
+        },
+        {
+          "from": 9,
+          "note": "complete = final result; input_required = more input needed"
+        },
+        {
+          "from": 10,
+          "to": 11,
+          "note": "Content blocks go back to the model"
+        }
+      ],
+      "caption": "The client discovers tools with tools/list, then calls one with tools/call, passing the name and arguments. The response has the same id, a result type, and content blocks for the model."
+    },
+    {
+      "type": "split",
+      "durationSec": 13,
+      "kicker": "Transports",
+      "heading": "stdio and Streamable HTTP",
+      "points": [
+        "stdio: newline-delimited JSON-RPC over the stdin and stdout of a client-launched subprocess",
+        "Streamable HTTP: each message is a POST to one endpoint; replies come back as JSON or an SSE stream"
+      ],
+      "diagram": {
+        "nodes": [
+          {
+            "id": "host",
+            "label": "Host",
+            "x": 16,
+            "y": 50
+          },
+          {
+            "id": "local",
+            "label": "Local server",
+            "sub": "child process",
+            "x": 76,
+            "y": 18,
+            "tone": "accent3"
+          },
+          {
+            "id": "remote",
+            "label": "Remote server",
+            "sub": "HTTPS endpoint",
+            "x": 76,
+            "y": 82,
+            "tone": "accent2"
+          }
+        ],
+        "edges": [
+          {
+            "from": "host",
+            "to": "local",
+            "label": "stdio",
+            "bidirectional": true,
+            "flow": true,
+            "tone": "accent3"
+          },
+          {
+            "from": "host",
+            "to": "remote",
+            "label": "POST + SSE",
+            "bidirectional": true,
+            "flow": true,
+            "tone": "accent2"
+          }
+        ]
+      },
+      "caption": "Messages travel over a transport. With stdio, the client launches a local server as a subprocess. With Streamable HTTP, every message is a POST to one endpoint, answered with JSON or an SSE stream."
+    },
+    {
+      "type": "callout",
+      "durationSec": 12,
+      "variant": "tip",
+      "title": "Need more input? Ask, then retry",
+      "points": [
+        "The server returns resultType input_required with an elicitation request",
+        "The client asks the user, then retries the call with inputResponses",
+        "Servers never send requests of their own; sampling and roots are deprecated"
+      ],
+      "caption": "Servers no longer send requests of their own. When a tool needs more input, it returns input_required. The client asks the user, then retries the call with the answers."
+    },
+    {
+      "type": "clip",
+      "durationSec": 8,
+      "src": "clips/mcp-homepage.mp4",
+      "startSec": 0.5,
+      "windowTitle": "modelcontextprotocol.io",
+      "lowerThird": {
+        "title": "modelcontextprotocol.io",
+        "subtitle": "Specification, SDKs and example servers"
+      },
+      "caption": "The full specification, the official SDKs and many example servers live at modelcontextprotocol.io. Keep it open while you build."
+    },
+    {
+      "type": "recap",
+      "durationSec": 11,
+      "heading": "What you learned",
+      "items": [
+        "Hosts create one client per server",
+        "All messages are JSON-RPC 2.0",
+        "Every request carries version and capabilities",
+        "Servers expose tools, resources and prompts",
+        "Transports: stdio locally, Streamable HTTP remotely"
+      ],
+      "caption": "To recap: hosts run clients, clients speak JSON-RPC to servers, each request carries its own version and capabilities, and servers expose tools, resources and prompts over stdio or HTTP."
+    },
+    {
+      "type": "outro",
+      "durationSec": 5,
+      "kicker": "Lesson complete",
+      "title": "You know how MCP fits together",
+      "next": "Building an MCP server",
+      "caption": "Next, we put this into practice and build our own MCP server."
+    }
+  ]
+}

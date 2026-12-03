@@ -1,3 +1,6 @@
+import { CourseApiPatch } from "@/lib/api/v1/content";
+import { deleteCourse, updateCourse } from "@/lib/courses/service";
+import { apiKeyActor } from "@/lib/courses/actor";
 import { prisma } from "@/lib/db/client";
 import { apiRoute } from "@/lib/api/v1/route";
 import { DomainError } from "@/lib/api/errors";
@@ -28,4 +31,23 @@ export const GET = apiRoute<{ id: string }>({ scope: "courses:read" }, async (ct
       },
     },
   };
+});
+
+/**
+ * PATCH /api/v1/courses/{id} — details, price, visibility, thumbnail. Use
+ * /publish and /unpublish to change status (publish checks readiness).
+ */
+export const PATCH = apiRoute<{ id: string }>({ scope: "courses:write" }, async (ctx) => {
+  const body = ctx.json(CourseApiPatch);
+  if (body.thumbnailKey && !body.thumbnailKey.startsWith(`tenants/${ctx.tenantId}/courses/${ctx.params.id}/course_thumbnail-`)) {
+    throw new DomainError(400, "invalid_thumbnail_key", "Use the key returned by POST /courses/{id}/thumbnail.");
+  }
+  const course = await updateCourse(apiKeyActor(ctx), ctx.params.id, body);
+  return { data: out.course(course) };
+});
+
+/** DELETE /api/v1/courses/{id} — deletes the course with its lessons and learner progress. */
+export const DELETE = apiRoute<{ id: string }>({ scope: "courses:write" }, async (ctx) => {
+  await deleteCourse(apiKeyActor(ctx), ctx.params.id);
+  return { data: { id: ctx.params.id, deleted: true } };
 });

@@ -129,6 +129,9 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
         quiz,
         durationMin: lesson.durationMin,
         placeholderNote,
+        // Library item ids are left out: a template is meant to import into
+        // any academy, and the import refuses an id the academy does not own.
+        videoUrl: lesson.contentType === "VIDEO_URL" && typeof json.url === "string" && json.url ? json.url : null,
       };
     }
 

@@ -9,6 +9,44 @@ import { inputError, JobError } from "./errors.ts";
 export const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
 export const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
 
+/**
+ * Input options that confine ffmpeg/ffprobe to the local file it was given.
+ *
+ * Every input this worker opens is a file in its work directory (the source,
+ * downloaded from S3 beforehand). Without a whitelist, a file that is really a
+ * playlist (HLS, concat, ffconcat, SDP…) makes the demuxer open whatever URLs it
+ * names: http(s), tcp, udp, rtp, ftp, data:… — an SSRF from inside the
+ * deployment network, triggered by an upload. Nested opens inherit the input's
+ * whitelist, so "file" alone shuts all of that off. Output (the HLS segments
+ * and playlists, stdout for audio peaks, `-progress pipe:1`) is opened by the
+ * muxer/CLI, not the demuxer, and is not affected.
+ */
+export const INPUT_PROTOCOL_WHITELIST = "file";
+
+/** `-protocol_whitelist file -i <input>`: the only way this module lets an input be named. */
+export function inputArgs(input: string): string[] {
+  return ["-protocol_whitelist", INPUT_PROTOCOL_WHITELIST, "-i", input];
+}
+
+/**
+ * Refuse to start ffmpeg/ffprobe with an input that is not preceded by the
+ * whitelist, so a future call site cannot forget it.
+ */
+export function assertInputsConfined(args: string[]): void {
+  args.forEach((a, i) => {
+    if (a !== "-i") return;
+    let ok = false;
+    for (let j = i - 1; j >= 1; j--) {
+      if (args[j] === "-i") break; // previous input's options end here
+      if (args[j - 1] === "-protocol_whitelist" && args[j] === INPUT_PROTOCOL_WHITELIST) {
+        ok = true;
+        break;
+      }
+    }
+    if (!ok) throw new Error(`ffmpeg input "${args[i + 1] ?? ""}" has no -protocol_whitelist ${INPUT_PROTOCOL_WHITELIST}`);
+  });
+}
+
 /** How much of stderr to keep for error messages. ffmpeg puts the cause last. */
 const STDERR_TAIL_BYTES = 4096;
 
@@ -55,6 +93,14 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
     if (signal?.aborted) {
       reject(signal.reason);
       return;
+    }
+    if (cmd === FFMPEG || cmd === FFPROBE) {
+      try {
+        assertInputsConfined(args);
+      } catch (err) {
+        reject(err);
+        return;
+      }
     }
 
     const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
@@ -143,7 +189,7 @@ export async function ffprobe(input: string, signal?: AbortSignal): Promise<Prob
   try {
     ({ stdout } = await run(
       FFPROBE,
-      ["-v", "error", "-hide_banner", "-print_format", "json", "-show_format", "-show_streams", "-i", input],
+      ["-v", "error", "-hide_banner", "-print_format", "json", "-show_format", "-show_streams", ...inputArgs(input)],
       { signal }
     ));
   } catch (err) {

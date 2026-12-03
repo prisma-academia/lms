@@ -328,9 +328,11 @@ enum MediaProcessingStatus {
 
 /// VIDEO_HLS: probe, poster and the adaptive HLS ladder.
 /// AUDIO_PROBE: duration and waveform peaks only.
+/// INGEST_URL: fetch a remote URL into the item's storage key, then queue one of the above.
 enum MediaJobKind {
   VIDEO_HLS
   AUDIO_PROBE
+  INGEST_URL
 }
 
 enum MediaJobStatus {
@@ -1657,6 +1659,8 @@ model MediaJob {
   workerId      String?
   progress      Int?
   lastError     String?
+  /// Kind-specific input. INGEST_URL: { url } (the link to fetch). Null for the others.
+  payload       Json?
   startedAt     DateTime?
   finishedAt    DateTime?
   createdAt     DateTime       @default(now())
@@ -2333,6 +2337,8 @@ model ApiRequestLog {
   errorCode  String?
   ip         String?
   userAgent  String?
+  /// "rest" or "mcp" (a tool call routed through the MCP server). Null before 2026-12.
+  transport  String?
   createdAt  DateTime @default(now())
 
   @@index([tenantId, createdAt])

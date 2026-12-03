@@ -1,3 +1,5 @@
+import { CourseCreateInput, createCourse } from "@/lib/courses/service";
+import { apiKeyActor } from "@/lib/courses/actor";
 import { prisma } from "@/lib/db/client";
 import { apiRoute } from "@/lib/api/v1/route";
 import { CourseListQuery } from "@/lib/api/v1/schemas";
@@ -17,4 +19,11 @@ export const GET = apiRoute({ scope: "courses:read" }, async (ctx) => {
     ...pageArgs(q, "updatedAt"),
   });
   return page(rows, q, out.course);
+});
+
+/** POST /api/v1/courses — a new DRAFT course. */
+export const POST = apiRoute({ scope: "courses:write" }, async (ctx) => {
+  const body = ctx.json(CourseCreateInput);
+  const course = await createCourse(apiKeyActor(ctx), body);
+  return { data: out.course(course), status: 201 };
 });

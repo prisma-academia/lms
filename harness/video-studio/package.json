@@ -1,0 +1,37 @@
+{
+  "name": "lms-video-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Data-driven Remotion studio that renders LMS lesson videos (mp4 + vtt + poster) from JSON scripts.",
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.ts --port=3123",
+    "render": "tsx cli/render.ts",
+    "render:all": "tsx cli/render.ts --all",
+    "thumb": "tsx cli/thumb.ts",
+    "validate": "tsx cli/validate.ts",
+    "tts": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tts-windows.ps1",
+    "record": "tsx ../recorder/record.ts",
+    "probe": "tsx cli/probe.ts",
+    "sheet": "tsx cli/contact-sheet.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.548",
+    "@remotion/cli": "4.0.548",
+    "@remotion/google-fonts": "4.0.548",
+    "@remotion/media": "4.0.548",
+    "@remotion/renderer": "4.0.548",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.548",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "playwright-core": "1.61.1",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

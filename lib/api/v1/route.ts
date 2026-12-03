@@ -137,6 +137,7 @@ export const prismaStore: PipelineStore = {
           errorCode: entry.errorCode,
           ip: entry.ip,
           userAgent: entry.userAgent,
+          transport: entry.transport ?? null,
         },
       });
       await bump(key, "DAY", dayBucket(new Date()), entry.status >= 400);

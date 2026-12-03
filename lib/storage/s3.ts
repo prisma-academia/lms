@@ -12,6 +12,7 @@ import {
   AbortMultipartUploadCommand,
   ListMultipartUploadsCommand,
   ListObjectsV2Command,
+  ListPartsCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "@/lib/env";
@@ -398,6 +399,26 @@ export async function completeMultipartUpload(input: {
       },
     })
   );
+}
+
+/**
+ * The parts S3 already holds for a multipart upload, with their ETags. Lets an
+ * API client PUT parts with plain curl and skip reporting each ETag back.
+ */
+export async function listUploadedParts(input: { key: string; uploadId: string }): Promise<{ partNumber: number; etag: string; size: number }[]> {
+  const out: { partNumber: number; etag: string; size: number }[] = [];
+  let marker: string | undefined;
+  for (let page = 0; page < 20; page++) {
+    const res = await getClient().send(
+      new ListPartsCommand({ Bucket: env.S3_BUCKET!, Key: input.key, UploadId: input.uploadId, PartNumberMarker: marker, MaxParts: 1000 })
+    );
+    for (const p of res.Parts ?? []) {
+      if (p.PartNumber && p.ETag) out.push({ partNumber: p.PartNumber, etag: p.ETag, size: Number(p.Size ?? 0) });
+    }
+    if (!res.IsTruncated || !res.NextPartNumberMarker) break;
+    marker = String(res.NextPartNumberMarker);
+  }
+  return out;
 }
 
 export async function abortMultipartUpload(input: { key: string; uploadId: string }): Promise<void> {

@@ -172,6 +172,8 @@ function CreateKeyDialog({ open, onClose, onCreated }: { open: boolean; onClose:
   const pick = (p: Preset) => {
     setPreset(p);
     if (p !== "custom") setScopes([...SCOPE_PRESETS[p].scopes]);
+    // An agent building a course makes many small calls in bursts.
+    if (p === "course_author") setRate("600");
   };
   const toggle = (s: ApiScope, on: boolean) => {
     setPreset("custom");

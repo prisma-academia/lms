@@ -70,6 +70,13 @@ export const generatedLessonSchema = z.object({
   durationMin: z.number().int().min(1).nullable().default(null),
   /** For VIDEO_URL/FILE placeholders: what the admin should attach later. Never a real URL/key. */
   placeholderNote: z.string().nullable().default(null),
+  /**
+   * VIDEO_URL only: a playable link (YouTube, Vimeo or a direct video file).
+   * Set by imports and the Developer API; the AI builder leaves it null.
+   */
+  videoUrl: z.string().max(2000).nullable().optional(),
+  /** FILE only: a library item of this academy (e.g. an uploaded, HLS-processed video). */
+  libraryItemId: z.string().max(64).nullable().optional(),
 });
 
 export const generatedGroupSchema = z.object({

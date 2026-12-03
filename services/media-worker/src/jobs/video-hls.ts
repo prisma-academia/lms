@@ -8,6 +8,7 @@ import {
   positive,
   ratio,
   rotationOf,
+  inputArgs,
   runFfmpeg,
   type ProbeResult,
 } from "../ffmpeg.ts";
@@ -195,7 +196,7 @@ export async function makePoster(input: string, info: VideoInfo, outFile: string
     await runFfmpeg(
       [
         ...(seconds > 0 ? ["-ss", seconds.toFixed(3)] : []),
-        "-i", input,
+        ...inputArgs(input),
         "-map", `0:${info.videoIndex}`,
         "-frames:v", "1",
         "-vf", `scale=${even(width)}:${height}:flags=bicubic,setsar=1`,
@@ -242,7 +243,7 @@ export function hlsArgs(input: string, hlsDir: string, info: VideoInfo, rungs: R
     ...rungs.map((r, i) => `[s${i}]scale=${r.width}:${r.height}:flags=bicubic,setsar=1,format=yuv420p[v${i}]`),
   ].join(";");
 
-  const args: string[] = ["-i", input, "-filter_complex", graph];
+  const args: string[] = [...inputArgs(input), "-filter_complex", graph];
   rungs.forEach((_, i) => args.push("-map", `[v${i}]`));
   if (hasAudio) rungs.forEach(() => args.push("-map", `0:${info.audioIndex}`));
 

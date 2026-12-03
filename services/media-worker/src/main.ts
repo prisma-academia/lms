@@ -5,6 +5,7 @@ import { ApiError, AppApi, JOB_KINDS, type ClaimedJob } from "./api.ts";
 import { ConfigError, loadConfig, type Config } from "./env.ts";
 import { isAbortError, JobError } from "./errors.ts";
 import { audioJobResult, probeAudio } from "./jobs/audio-probe.ts";
+import { ingestUrl, type IngestResult } from "./jobs/ingest-url.ts";
 import { processVideo, videoJobResult, type JobResult } from "./jobs/video-hls.ts";
 import { log } from "./log.ts";
 import { Storage } from "./s3.ts";
@@ -13,6 +14,8 @@ import { Storage } from "./s3.ts";
  * The worker loop (docs/media-pipeline.md):
  *
  *   claim → download source → process locally → upload → complete | fail
+ *
+ * except INGEST_URL, which streams a remote URL straight into the bucket
  *
  * with a heartbeat every 20 s that also carries progress. Up to
  * WORKER_CONCURRENCY jobs run at once. The worker holds no state between jobs:
@@ -159,48 +162,54 @@ async function runJob(r: Running): Promise<void> {
   };
 
   try {
-    await mkdir(dir, { recursive: true });
-    await ensureDiskSpace(dir, job);
-
-    // ---- download ------------------------------------------------------------
-    const source = path.join(dir, `source${sourceExtension(job.source.key)}`);
-    const t0 = Date.now();
-    const bytes = await storage.downloadToFile(job.source.key, source, signal);
-    log("info", "source_downloaded", { ...ctx, key: job.source.key, bytes, ms: Date.now() - t0 });
-
-    // ---- process + upload ------------------------------------------------------
-    let result: JobResult;
-    if (job.kind === "VIDEO_HLS") {
-      const out = path.join(dir, "out");
-      const local = await processVideo(source, out, {
-        ladder: job.ladder,
-        signal,
-        threads: cfg.ffmpegThreads,
-        onProgress: (f) => setProgress(f * 0.9),
-      });
-      log("info", "video_encoded", {
-        ...ctx,
-        durationSeconds: local.durationSeconds,
-        width: local.width,
-        height: local.height,
-        rotation: local.rotation,
-        renditions: local.renditions.map((x) => `${x.name}:${x.width}x${x.height}`),
-        ms: Date.now() - t0,
-      });
-      log("debug", "ffmpeg_args", { ...ctx, args: local.ffmpegArgs });
-
-      const t1 = Date.now();
-      const derivedBytes = await storage.uploadDir(out, job.outputPrefix, {
-        signal,
-        concurrency: 8,
-        onKey: (k) => written.add(k),
-        onProgress: (done, total) => setProgress(0.9 + 0.1 * (total ? done / total : 1)),
-      });
-      log("info", "output_uploaded", { ...ctx, objects: written.size, bytes: derivedBytes, ms: Date.now() - t1 });
-      result = videoJobResult(local, job.outputPrefix, derivedBytes);
+    let result: JobResult | IngestResult;
+    if (job.kind === "INGEST_URL") {
+      // Streams straight into the bucket: no work directory, no disk.
+      if (!job.ingest) throw new JobError("The import job has no source URL.", { retryable: false });
+      result = await ingestUrl(job.ingest, storage, { signal, onProgress: (f) => setProgress(f) });
     } else {
-      const local = await probeAudio(source, { signal, onProgress: (f) => setProgress(f * 0.95) });
-      result = audioJobResult(local);
+      await mkdir(dir, { recursive: true });
+      await ensureDiskSpace(dir, job);
+
+      // ---- download ------------------------------------------------------------
+      const source = path.join(dir, `source${sourceExtension(job.source.key)}`);
+      const t0 = Date.now();
+      const bytes = await storage.downloadToFile(job.source.key, source, signal);
+      log("info", "source_downloaded", { ...ctx, key: job.source.key, bytes, ms: Date.now() - t0 });
+
+      // ---- process + upload ------------------------------------------------------
+      if (job.kind === "VIDEO_HLS") {
+        const out = path.join(dir, "out");
+        const local = await processVideo(source, out, {
+          ladder: job.ladder,
+          signal,
+          threads: cfg.ffmpegThreads,
+          onProgress: (f) => setProgress(f * 0.9),
+        });
+        log("info", "video_encoded", {
+          ...ctx,
+          durationSeconds: local.durationSeconds,
+          width: local.width,
+          height: local.height,
+          rotation: local.rotation,
+          renditions: local.renditions.map((x) => `${x.name}:${x.width}x${x.height}`),
+          ms: Date.now() - t0,
+        });
+        log("debug", "ffmpeg_args", { ...ctx, args: local.ffmpegArgs });
+
+        const t1 = Date.now();
+        const derivedBytes = await storage.uploadDir(out, job.outputPrefix, {
+          signal,
+          concurrency: 8,
+          onKey: (k) => written.add(k),
+          onProgress: (done, total) => setProgress(0.9 + 0.1 * (total ? done / total : 1)),
+        });
+        log("info", "output_uploaded", { ...ctx, objects: written.size, bytes: derivedBytes, ms: Date.now() - t1 });
+        result = videoJobResult(local, job.outputPrefix, derivedBytes);
+      } else {
+        const local = await probeAudio(source, { signal, onProgress: (f) => setProgress(f * 0.95) });
+        result = audioJobResult(local);
+      }
     }
 
     // ---- report ------------------------------------------------------------------
@@ -219,9 +228,9 @@ async function runJob(r: Running): Promise<void> {
     log("info", "job_succeeded", {
       ...ctx,
       ms: Date.now() - started,
-      durationSeconds: result.durationSeconds,
-      renditions: result.renditions.length,
-      derivedBytes: result.derivedBytes,
+      ...("sizeBytes" in result
+        ? { sizeBytes: result.sizeBytes, contentType: result.contentType }
+        : { durationSeconds: result.durationSeconds, renditions: result.renditions.length, derivedBytes: result.derivedBytes }),
     });
   } catch (err) {
     clearInterval(timer);

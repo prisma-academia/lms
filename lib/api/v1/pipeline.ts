@@ -58,6 +58,8 @@ export type RequestLogEntry = {
   errorCode: string | null;
   ip: string | null;
   userAgent: string | null;
+  /** "rest" or "mcp" (a tool call the MCP server routed through this pipeline). */
+  transport?: string | null;
 };
 
 export type PipelineStore = {
@@ -132,7 +134,7 @@ function envelope(data: unknown, error: { code: string; message: string } | null
   return JSON.stringify({ data, error, ...(meta ? { meta } : {}) }, bigintAsString);
 }
 
-type Failure = { status: number; code: string; message: string; headers?: Record<string, string> };
+export type Failure = { status: number; code: string; message: string; headers?: Record<string, string> };
 
 function fail(status: number, code: string, message: string, headers?: Record<string, string>): Failure {
   return { status, code, message, headers };
@@ -177,6 +179,55 @@ function minuteBucket(now: Date): Date {
   return new Date(Math.floor(now.getTime() / 60_000) * 60_000);
 }
 
+export type AuthResult = { ok: true; key: ApiKeyRecord } | { ok: false; failure: Failure };
+
+/**
+ * Steps 1–3 of the pipeline, shared with the MCP endpoint (app/api/mcp):
+ * Bearer key only, looked up by hash; refuse revoked, expired, outside its IP
+ * allowlist or an inactive academy; on an academy subdomain the key must be
+ * that academy's.
+ */
+export async function authenticateKey(store: Pick<PipelineStore, "findKeyByHash">, request: Request, at: Date, requestId: string): Promise<AuthResult> {
+  const no = (failure: Failure): AuthResult => ({ ok: false, failure });
+  const ip = clientIpOf(request.headers);
+  const raw = bearerFrom(request.headers.get("authorization"));
+  if (!raw) {
+    return no(fail(401, "missing_api_key", "Send your API key as: Authorization: Bearer plms_live_…", { "www-authenticate": 'Bearer realm="api"' }));
+  }
+  if (!looksLikeApiKey(raw)) {
+    return no(fail(401, "invalid_api_key", "That is not a valid API key.", { "www-authenticate": 'Bearer error="invalid_token"' }));
+  }
+  let key: ApiKeyRecord | null;
+  try {
+    key = await store.findKeyByHash(hashApiKey(raw));
+  } catch (err) {
+    return no(toFailure(err, requestId));
+  }
+  if (!key) {
+    return no(fail(401, "invalid_api_key", "That API key is not recognised.", { "www-authenticate": 'Bearer error="invalid_token"' }));
+  }
+  if (key.revokedAt && key.revokedAt.getTime() <= at.getTime()) {
+    return no(fail(401, "api_key_revoked", "This API key has been revoked."));
+  }
+  if (key.expiresAt && key.expiresAt.getTime() <= at.getTime()) {
+    return no(fail(401, "api_key_expired", "This API key has expired."));
+  }
+  if (!ipAllowedBy(ip, key.ipAllowlist)) {
+    return no(fail(403, "ip_not_allowed", `This API key may not be used from ${ip ?? "an unknown address"}.`));
+  }
+  if (key.tenantStatus !== "ACTIVE") {
+    return no(fail(403, "tenant_inactive", "This academy is not active."));
+  }
+  const host = resolveHost(request.headers.get("host"));
+  if (host.mode === "unknown") {
+    return no(fail(404, "unknown_host", "Unknown host."));
+  }
+  if (host.mode === "tenant" && host.slug !== key.tenantSlug) {
+    return no(fail(403, "wrong_tenant_host", "This API key belongs to a different academy than this address."));
+  }
+  return { ok: true, key };
+}
+
 export function createApiRoute(deps: PipelineDeps) {
   const now = deps.now ?? (() => new Date());
 
@@ -198,47 +249,12 @@ export function createApiRoute(deps: PipelineDeps) {
         new Response(body, { status, headers: { ...headers, ...(extra ?? {}) } });
       const respondFail = (f: Failure) => respond(f.status, envelope(null, { code: f.code, message: f.message }), f.headers);
 
-      // ── 1–2. Authenticate. Nothing below runs for a caller we cannot name. ──
-      const raw = bearerFrom(request.headers.get("authorization"));
-      if (!raw) {
-        return respondFail(fail(401, "missing_api_key", "Send your API key as: Authorization: Bearer plms_live_…", { "www-authenticate": 'Bearer realm="api"' }));
-      }
-      if (!looksLikeApiKey(raw)) {
-        return respondFail(fail(401, "invalid_api_key", "That is not a valid API key.", { "www-authenticate": 'Bearer error="invalid_token"' }));
-      }
-      let key: ApiKeyRecord | null;
-      try {
-        key = await deps.store.findKeyByHash(hashApiKey(raw));
-      } catch (err) {
-        return respondFail(toFailure(err, requestId));
-      }
-      if (!key) {
-        return respondFail(fail(401, "invalid_api_key", "That API key is not recognised.", { "www-authenticate": 'Bearer error="invalid_token"' }));
-      }
+      // ── 1–3. Authenticate + host check. Nothing below runs for a caller we cannot name. ──
       const at = now();
-      if (key.revokedAt && key.revokedAt.getTime() <= at.getTime()) {
-        return respondFail(fail(401, "api_key_revoked", "This API key has been revoked."));
-      }
-      if (key.expiresAt && key.expiresAt.getTime() <= at.getTime()) {
-        return respondFail(fail(401, "api_key_expired", "This API key has expired."));
-      }
-      if (!ipAllowedBy(ip, key.ipAllowlist)) {
-        return respondFail(fail(403, "ip_not_allowed", `This API key may not be used from ${ip ?? "an unknown address"}.`));
-      }
-      if (key.tenantStatus !== "ACTIVE") {
-        return respondFail(fail(403, "tenant_inactive", "This academy is not active."));
-      }
-
-      // ── 3. Host check. ──
-      const host = resolveHost(request.headers.get("host"));
-      if (host.mode === "unknown") {
-        return respondFail(fail(404, "unknown_host", "Unknown host."));
-      }
-      if (host.mode === "tenant" && host.slug !== key.tenantSlug) {
-        return respondFail(fail(403, "wrong_tenant_host", "This API key belongs to a different academy than this address."));
-      }
-
-      const k = key;
+      const auth = await authenticateKey(deps.store, request, at, requestId);
+      if (!auth.ok) return respondFail(auth.failure);
+      const k = auth.key;
+      const transport = request.headers.get("x-api-transport") === "mcp" ? "mcp" : "rest";
       const actor: ApiKeyActor = {
         kind: "api_key",
         keyId: k.id,
@@ -379,6 +395,7 @@ export function createApiRoute(deps: PipelineDeps) {
           errorCode,
           ip,
           userAgent,
+          transport,
         };
         try {
           await deps.defer(async () => {

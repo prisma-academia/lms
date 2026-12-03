@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import type { IngestResult } from "./jobs/ingest-url.ts";
 import type { JobResult } from "./jobs/video-hls.ts";
 import { log } from "./log.ts";
 
@@ -14,8 +15,9 @@ import { log } from "./log.ts";
  *    is thrown as a non-transient ApiError.
  */
 
-export type JobKind = "VIDEO_HLS" | "AUDIO_PROBE";
-export const JOB_KINDS: JobKind[] = ["VIDEO_HLS", "AUDIO_PROBE"];
+export type JobKind = "VIDEO_HLS" | "AUDIO_PROBE" | "INGEST_URL";
+/** The app must know INGEST_URL before this worker ships (its claim route rejects unknown kinds). */
+export const JOB_KINDS: JobKind[] = ["VIDEO_HLS", "AUDIO_PROBE", "INGEST_URL"];
 
 export type ClaimedJob = {
   id: string;
@@ -27,6 +29,8 @@ export type ClaimedJob = {
   source: { key: string; contentType: string; sizeBytes: number };
   outputPrefix: string;
   ladder: number[];
+  /** INGEST_URL only: what to fetch and where to put it (destKey = source.key). */
+  ingest: { url: string; destKey: string; contentTypeHint: string; maxBytes: number } | null;
 };
 
 export type FailOutcome = { status: "ok"; willRetry: boolean; nextAttemptAt: string | null } | { status: "lost" };
@@ -158,7 +162,7 @@ export class AppApi {
     );
   }
 
-  async complete(id: string, result: JobResult, signal?: AbortSignal): Promise<"ok" | "lost"> {
+  async complete(id: string, result: JobResult | IngestResult, signal?: AbortSignal): Promise<"ok" | "lost"> {
     // Losing this call means re-encoding the whole file, so be patient (~1.5 min).
     return this.#outcome(() =>
       this.#retrying("complete", [1000, 3000, 8000, 20_000, 60_000], signal, () =>
@@ -193,10 +197,17 @@ export class AppApi {
 
 /** The claim response is the app's; check the fields the worker relies on before trusting it. */
 function validateJob(raw: unknown): ClaimedJob {
-  const j = raw as Partial<ClaimedJob> & { source?: Partial<ClaimedJob["source"]> };
+  const j = raw as Partial<ClaimedJob> & {
+    source?: Partial<ClaimedJob["source"]>;
+    ingest?: Partial<NonNullable<ClaimedJob["ingest"]>> | null;
+  };
   const problems: string[] = [];
   if (typeof j?.id !== "string" || !j.id) problems.push("id");
-  if (j?.kind !== "VIDEO_HLS" && j?.kind !== "AUDIO_PROBE") problems.push("kind");
+  if (j?.kind !== "VIDEO_HLS" && j?.kind !== "AUDIO_PROBE" && j?.kind !== "INGEST_URL") problems.push("kind");
+  if (j?.kind === "INGEST_URL") {
+    if (typeof j.ingest?.url !== "string" || !j.ingest.url) problems.push("ingest.url");
+    if (typeof j.ingest?.destKey !== "string" || j.ingest.destKey !== j.source?.key) problems.push("ingest.destKey");
+  }
   if (typeof j?.source?.key !== "string" || !j.source.key) problems.push("source.key");
   if (typeof j?.outputPrefix !== "string" || !j.outputPrefix.endsWith("/")) problems.push("outputPrefix");
   if (problems.length) {
@@ -216,5 +227,14 @@ function validateJob(raw: unknown): ClaimedJob {
     },
     outputPrefix: j.outputPrefix!,
     ladder: Array.isArray(j.ladder) ? j.ladder.filter((n): n is number => typeof n === "number") : [],
+    ingest:
+      j.kind === "INGEST_URL" && j.ingest
+        ? {
+            url: j.ingest.url!,
+            destKey: j.ingest.destKey!,
+            contentTypeHint: String(j.ingest.contentTypeHint ?? ""),
+            maxBytes: Number(j.ingest.maxBytes ?? 0) || 0,
+          }
+        : null,
   };
 }

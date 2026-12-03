@@ -1,0 +1,363 @@
+{
+  "title": "Build your first MCP server",
+  "subtitle": "A weather tool in TypeScript, over stdio",
+  "course": "Building AI Agents with MCP",
+  "posterSec": 2.5,
+  "scenes": [
+    {
+      "type": "title",
+      "durationSec": 7,
+      "kicker": "Module 3 · Building an MCP server",
+      "title": "Build your first MCP server",
+      "subtitle": "A weather tool in TypeScript, over stdio",
+      "meta": [
+        "Building AI Agents with MCP",
+        "Lesson 3.1"
+      ],
+      "caption": "In this lesson we build a working MCP server in TypeScript and plug it into a real host."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 11,
+      "kicker": "The plan",
+      "heading": "What we'll build",
+      "points": [
+        "A stdio MCP server with one tool: get_forecast",
+        "Typed input with a zod schema",
+        "Tested in the MCP Inspector",
+        "Connected to Claude Desktop and Claude Code"
+      ],
+      "caption": "Our server exposes one tool, get_forecast, with typed input. We will test it in the MCP Inspector, then connect it to Claude."
+    },
+    {
+      "type": "terminal",
+      "durationSec": 15,
+      "kicker": "Step 1",
+      "heading": "Create the project",
+      "title": "~/weather-server",
+      "prompt": "$",
+      "steps": [
+        {
+          "cmd": "mkdir weather-server && cd weather-server",
+          "pauseSec": 0.3
+        },
+        {
+          "cmd": "npm init -y",
+          "output": "Wrote to ~/weather-server/package.json",
+          "pauseSec": 0.4
+        },
+        {
+          "cmd": "npm pkg set type=module scripts.build=tsc",
+          "pauseSec": 0.3
+        },
+        {
+          "cmd": "npm install @modelcontextprotocol/server zod",
+          "output": "added 38 packages in 4s",
+          "pauseSec": 0.4
+        },
+        {
+          "cmd": "npm install -D typescript @types/node",
+          "output": "added 3 packages in 2s"
+        }
+      ],
+      "caption": "Create a folder, initialise npm, and mark the package as an ES module with a build script. Then install the official MCP server SDK and zod, plus TypeScript itself."
+    },
+    {
+      "type": "code",
+      "durationSec": 22,
+      "kicker": "Step 2",
+      "heading": "The whole server",
+      "filename": "src/index.ts",
+      "language": "ts",
+      "code": [
+        "import { McpServer } from \"@modelcontextprotocol/server\";",
+        "import { serveStdio } from \"@modelcontextprotocol/server/stdio\";",
+        "import { z } from \"zod\";",
+        "",
+        "function createServer() {",
+        "  const server = new McpServer({ name: \"weather\", version: \"1.0.0\" });",
+        "",
+        "  server.registerTool(",
+        "    \"get_forecast\",",
+        "    {",
+        "      description: \"Current weather for a city\",",
+        "      inputSchema: z.object({ city: z.string().describe(\"City name\") }),",
+        "    },",
+        "    async ({ city }) => {",
+        "      const url = `https://wttr.in/${encodeURIComponent(city)}?format=3`;",
+        "      const res = await fetch(url);",
+        "      return { content: [{ type: \"text\", text: await res.text() }] };",
+        "    },",
+        "  );",
+        "  return server;",
+        "}",
+        "",
+        "serveStdio(createServer, { onerror: (err) => console.error(err) });",
+        "console.error(\"weather server running on stdio\");"
+      ],
+      "highlights": [
+        {
+          "from": 5,
+          "to": 6,
+          "note": "serveStdio calls this whenever it needs an instance: return a fresh one"
+        },
+        {
+          "from": 8,
+          "to": 13,
+          "note": "Name, description and a zod input schema"
+        },
+        {
+          "from": 14,
+          "to": 18,
+          "note": "The handler returns content blocks"
+        },
+        {
+          "from": 23,
+          "to": 24,
+          "note": "serveStdio answers modern and legacy clients; logs go to stderr"
+        }
+      ],
+      "caption": "Inside a createServer factory, make an McpServer and register get_forecast with a description and a zod schema. The handler returns text content. serveStdio runs it over stdio, for modern and legacy clients alike."
+    },
+    {
+      "type": "callout",
+      "durationSec": 10,
+      "variant": "warning",
+      "title": "stdout belongs to the protocol",
+      "text": "In a stdio server every line on stdout must be a JSON-RPC message. Write logs with console.error, never console.log.",
+      "caption": "One rule for stdio servers: stdout carries the JSON-RPC stream, so a stray console.log corrupts it. Always log to standard error."
+    },
+    {
+      "type": "code",
+      "durationSec": 10,
+      "kicker": "Step 3",
+      "heading": "Compile to build/",
+      "filename": "tsconfig.json",
+      "language": "json",
+      "code": [
+        "{",
+        "  \"compilerOptions\": {",
+        "    \"target\": \"ES2022\",",
+        "    \"module\": \"Node16\",",
+        "    \"moduleResolution\": \"Node16\",",
+        "    \"types\": [\"node\"],",
+        "    \"outDir\": \"./build\",",
+        "    \"rootDir\": \"./src\",",
+        "    \"strict\": true",
+        "  },",
+        "  \"include\": [\"src/**/*\"]",
+        "}"
+      ],
+      "highlights": [
+        {
+          "from": 4,
+          "to": 5,
+          "note": "ES modules, resolved the way Node does"
+        },
+        {
+          "from": 7,
+          "to": 8,
+          "note": "src/index.ts compiles to build/index.js"
+        }
+      ],
+      "caption": "A small tsconfig compiles src into build, using Node16 module settings so the SDK’s ES module imports resolve the way Node expects."
+    },
+    {
+      "type": "terminal",
+      "durationSec": 15,
+      "kicker": "Step 4",
+      "heading": "Build and test with the Inspector",
+      "title": "~/weather-server",
+      "steps": [
+        {
+          "cmd": "npm run build",
+          "output": [
+            "",
+            "> weather-server@1.0.0 build",
+            "> tsc",
+            ""
+          ],
+          "pauseSec": 0.5
+        },
+        {
+          "cmd": "npx @modelcontextprotocol/inspector --cli node build/index.js --protocol-era modern --method tools/list",
+          "output": [
+            "{",
+            "  \"tools\": [",
+            "    { \"name\": \"get_forecast\", \"description\": \"Current weather for a city\", ... }",
+            "  ]",
+            "}"
+          ]
+        }
+      ],
+      "caption": "Build the project, then ask the MCP Inspector CLI to list tools in the modern protocol era. Run it again with the legacy era to check older clients, or drop --cli to explore in the browser."
+    },
+    {
+      "type": "code",
+      "durationSec": 14,
+      "kicker": "What the client sees",
+      "heading": "The tools/list result",
+      "filename": "server → client",
+      "language": "json",
+      "code": [
+        "{",
+        "  \"resultType\": \"complete\",",
+        "  \"tools\": [{",
+        "    \"name\": \"get_forecast\",",
+        "    \"description\": \"Current weather for a city\",",
+        "    \"inputSchema\": {",
+        "      \"type\": \"object\",",
+        "      \"properties\": {",
+        "        \"city\": { \"type\": \"string\", \"description\": \"City name\" }",
+        "      },",
+        "      \"required\": [\"city\"]",
+        "    }",
+        "  }]",
+        "}"
+      ],
+      "highlights": [
+        {
+          "from": 4,
+          "to": 5,
+          "note": "The model reads the name and description to decide when to call"
+        },
+        {
+          "from": 6,
+          "to": 12,
+          "note": "The zod schema, published as JSON Schema"
+        }
+      ],
+      "caption": "When a client calls tools/list, the SDK turns our zod schema into JSON Schema. The model reads the name and description to decide when the tool is useful."
+    },
+    {
+      "type": "diagram",
+      "durationSec": 13,
+      "kicker": "Runtime",
+      "heading": "One tool call, end to end",
+      "nodes": [
+        {
+          "id": "user",
+          "label": "User",
+          "sub": "\"Weather in Lagos?\"",
+          "x": 11,
+          "y": 20,
+          "tone": "muted"
+        },
+        {
+          "id": "host",
+          "label": "Host + LLM",
+          "sub": "picks get_forecast",
+          "x": 30,
+          "y": 76
+        },
+        {
+          "id": "server",
+          "label": "weather server",
+          "sub": "our code",
+          "x": 66,
+          "y": 76,
+          "tone": "accent3"
+        },
+        {
+          "id": "api",
+          "label": "wttr.in",
+          "sub": "weather API",
+          "x": 89,
+          "y": 20,
+          "tone": "accent2"
+        }
+      ],
+      "edges": [
+        {
+          "from": "user",
+          "to": "host",
+          "flow": true,
+          "label": "asks"
+        },
+        {
+          "from": "host",
+          "to": "server",
+          "label": "tools/call",
+          "bidirectional": true,
+          "flow": true,
+          "tone": "accent2"
+        },
+        {
+          "from": "server",
+          "to": "api",
+          "label": "HTTP",
+          "bidirectional": true,
+          "flow": true,
+          "tone": "accent3"
+        }
+      ],
+      "caption": "At runtime the user asks a question, the model chooses our tool, and the host's client sends tools/call. Our server calls the weather API and returns the text."
+    },
+    {
+      "type": "code",
+      "durationSec": 12,
+      "kicker": "Step 5",
+      "heading": "Connect Claude Desktop",
+      "filename": "claude_desktop_config.json",
+      "language": "json",
+      "reveal": "type",
+      "code": [
+        "{",
+        "  \"mcpServers\": {",
+        "    \"weather\": {",
+        "      \"command\": \"node\",",
+        "      \"args\": [\"/Users/you/weather-server/build/index.js\"]",
+        "    }",
+        "  }",
+        "}"
+      ],
+      "highlights": [
+        {
+          "from": 4,
+          "to": 5,
+          "note": "Use an absolute path to the built file"
+        }
+      ],
+      "caption": "To use it in Claude Desktop, add an entry under mcpServers with the command and an absolute path to the built file, then restart the app."
+    },
+    {
+      "type": "terminal",
+      "durationSec": 10,
+      "kicker": "Step 6",
+      "heading": "Or add it to Claude Code",
+      "title": "~/weather-server",
+      "steps": [
+        {
+          "cmd": "claude mcp add weather -- node /Users/you/weather-server/build/index.js",
+          "pauseSec": 0.6
+        },
+        {
+          "cmd": "claude mcp list",
+          "output": "weather: node /Users/you/weather-server/build/index.js - ✓ Connected"
+        }
+      ],
+      "caption": "In Claude Code, one command registers the server. Everything after the double dash is the command that starts it, and claude mcp list confirms that it connects."
+    },
+    {
+      "type": "recap",
+      "durationSec": 12,
+      "heading": "What you built",
+      "items": [
+        "createServer() + registerTool with a zod schema",
+        "Handlers return content blocks",
+        "serveStdio, with logs on stderr",
+        "Tested with the Inspector in both eras",
+        "Connected to Claude Desktop and Claude Code"
+      ],
+      "caption": "You built an MCP server with a typed tool, kept stdout clean, tested it in both protocol eras, and connected it to two different hosts."
+    },
+    {
+      "type": "outro",
+      "durationSec": 6,
+      "kicker": "Lesson complete",
+      "title": "Your first MCP server is live",
+      "next": "Tools, resources and prompts",
+      "caption": "Next, we add resources and prompts to the same server."
+    }
+  ]
+}

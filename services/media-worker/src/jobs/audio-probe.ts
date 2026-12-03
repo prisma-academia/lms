@@ -1,5 +1,5 @@
 import { inputError } from "../errors.ts";
-import { classifyFfmpegFailure, FFMPEG, ffprobe, positive, run } from "../ffmpeg.ts";
+import { classifyFfmpegFailure, FFMPEG, ffprobe, inputArgs, positive, run } from "../ffmpeg.ts";
 import { roundDuration, type JobResult } from "./video-hls.ts";
 
 /**
@@ -74,7 +74,7 @@ export async function probeAudio(input: string, opts: Options = {}): Promise<Aud
       FFMPEG,
       [
         "-hide_banner", "-nostdin", "-loglevel", "error",
-        "-i", input,
+        ...inputArgs(input),
         "-map", `0:${audio.index}`,
         "-vn", "-sn", "-dn",
         "-ac", "1", "-ar", String(SAMPLE_RATE),

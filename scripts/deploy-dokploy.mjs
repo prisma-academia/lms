@@ -42,7 +42,8 @@ const tracked = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "-
 // The worker zip is rooted at its own folder, so its Dockerfile is the build root.
 const files = worker
   ? tracked.filter((f) => f.startsWith(WORKER_DIR) && !f.includes("/dev/")).map((f) => f.slice(WORKER_DIR.length))
-  : tracked;
+  : // The agent harness (Remotion studio, recorder) is a separate package, never part of the web image.
+    tracked.filter((f) => !f.startsWith("harness/"));
 const cwd = worker ? WORKER_DIR : ".";
 
 for (const needed of worker

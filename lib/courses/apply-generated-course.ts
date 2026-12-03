@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/client";
 import { DomainError } from "@/lib/api/errors";
+import { assertLessonContent } from "@/lib/courses/lesson-content";
 import { sanitizeHtml } from "@/lib/content/sanitize-html";
 import type { GeneratedCourse, GeneratedQuestion } from "@/lib/schemas/course-builder";
 import { isChoiceQuestion } from "@/lib/schemas/question";
@@ -188,7 +189,22 @@ export async function applyGeneratedCourse({
             }
             contentJson = { quizId: quiz.id };
           }
-          // VIDEO_URL / FILE placeholders keep an empty contentJson and no assetKey.
+          // VIDEO_URL / FILE without a link or library item stay placeholders:
+          // an empty contentJson and no assetKey.
+          let libraryRef: { libraryItemId: string; assetKey: string } | null = null;
+          if (lesson.contentType === "VIDEO_URL" && lesson.videoUrl?.trim()) {
+            assertLessonContent("VIDEO_URL", { url: lesson.videoUrl.trim() });
+            contentJson = { url: lesson.videoUrl.trim() };
+          } else if (lesson.contentType === "FILE" && lesson.libraryItemId) {
+            const item = await tx.libraryItem.findFirst({
+              where: { id: lesson.libraryItemId, tenantId },
+              select: { id: true, key: true },
+            });
+            if (!item) {
+              throw new DomainError(400, "invalid_library_item", `Lesson "${lesson.title}": library item not found.`);
+            }
+            libraryRef = { libraryItemId: item.id, assetKey: item.key };
+          }
 
           const createdLesson = await tx.lesson.create({
             data: {
@@ -200,6 +216,7 @@ export async function applyGeneratedCourse({
               contentType: lesson.contentType,
               contentJson: contentJson as object,
               durationMin: lesson.durationMin,
+              ...(libraryRef ?? {}),
             },
             select: { id: true },
           });

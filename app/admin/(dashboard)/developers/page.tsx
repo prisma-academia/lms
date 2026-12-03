@@ -7,7 +7,7 @@ import { encryptionConfigured } from "@/lib/crypto/secret-box";
 import { tenantHttpOrigin } from "@/lib/url/tenant";
 import { DevelopersPortal, type PortalTab } from "./developers-portal";
 
-const TABS: PortalTab[] = ["keys", "webhooks", "logs", "usage", "docs"];
+const TABS: PortalTab[] = ["keys", "agents", "webhooks", "logs", "usage", "docs"];
 
 export default async function DevelopersPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const actor = await requireTenantPage(PERMISSIONS.TENANT_DEVELOPERS_READ.key);
@@ -23,7 +23,7 @@ export default async function DevelopersPage({ searchParams }: { searchParams: P
     <div>
       <PageHeader
         title="Developers"
-        subtitle="API keys, webhooks and the API reference — connect a school portal, HR or CRM system, Zapier, Make or n8n."
+        subtitle="API keys, AI agents (MCP), webhooks and the API reference — connect Claude Code or Codex, a school portal, HR or CRM system, Zapier, Make or n8n."
       />
       <DevelopersPortal
         initialTab={initialTab}
@@ -31,6 +31,7 @@ export default async function DevelopersPage({ searchParams }: { searchParams: P
         initialEndpoints={endpoints}
         canWrite={hasPermission(actor, PERMISSIONS.TENANT_DEVELOPERS_WRITE.key)}
         apiBase={`${tenantHttpOrigin(tenant?.slug ?? "")}/api/v1`}
+        mcpUrl={`${tenantHttpOrigin(tenant?.slug ?? "")}/api/mcp`}
         webhooksAvailable={encryptionConfigured()}
       />
     </div>

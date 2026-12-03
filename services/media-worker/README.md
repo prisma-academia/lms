@@ -6,6 +6,7 @@ A stateless worker that processes the video and audio uploaded to the LMS librar
   (fMP4 segments, 720p/480p/360p by the short side). It uploads the results under the item's
   output prefix.
 - **AUDIO_PROBE**: reads the duration and computes about 800 waveform peaks. Nothing is uploaded.
+- **INGEST_URL**: streams a remote http(s) file into the item's source key behind an SSRF guard (`src/net-guard.ts`). Then the app queues one of the jobs above.
 
 It runs in its own container. It never imports app code and never touches Postgres. It talks
 to the app only through four internal HTTP endpoints (`claim`, `heartbeat`, `complete`,
@@ -28,6 +29,8 @@ image's Debian packages.
 | `src/ffmpeg.ts` | Wraps `ffprobe` (JSON) and `ffmpeg` (with `-progress`). Supports abort (SIGKILL), keeps a stderr tail and classifies failures. |
 | `src/jobs/video-hls.ts` | Video job core: probe, rung plan, poster, HLS encode, playlist checks. |
 | `src/jobs/audio-probe.ts` | Audio job core: duration and peaks. |
+| `src/jobs/ingest-url.ts` | URL import: guarded GET with manual redirects, caps and timeouts, streamed into a multipart upload. |
+| `src/net-guard.ts` | SSRF guard: URL shape, blocked IP ranges, and the pinned DNS `lookup`. |
 | `src/cli.ts` | Local test mode. Runs the same job code on local files, with no app or S3. |
 | `src/env.ts` | Reads and validates the environment. |
 
@@ -52,7 +55,7 @@ An invalid configuration stops the worker at startup, and the error lists every 
 
 ## How a job runs
 
-1. `POST /claim` with `kinds: ["VIDEO_HLS","AUDIO_PROBE"]`. When nothing is due, the worker sleeps for `POLL_MS`. When the app is unreachable, it backs off exponentially up to 60 s and logs `claim_failed` with the cause.
+1. `POST /claim` with `kinds: ["VIDEO_HLS","AUDIO_PROBE","INGEST_URL"]`. When nothing is due, the worker sleeps for `POLL_MS`. When the app is unreachable, it backs off exponentially up to 60 s and logs `claim_failed` with the cause.
 2. It creates `WORK_DIR/<jobId>` and checks free disk space: video needs 3 × the source size + 500 MB, audio the source size + 100 MB. Too little space is a retryable failure.
 3. It downloads the source, then processes it:
    - **Video:** ffprobe reads the duration, the display size (sample aspect ratio and rotation applied) and the audio stream. The poster frame is taken at `min(10 % of duration, 5 s)`, falling back to the first frame. Then the HLS encode runs (command below), and every playlist is checked: each URI must be relative to its own playlist and point at a file that exists.

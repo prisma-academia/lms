@@ -34,3 +34,6 @@ next-env.d.ts
 npm-debug.log*
 Dockerfile
 .dockerignore
+
+# The agent harness (Remotion video studio, recorder) has its own package; not part of the app image.
+harness

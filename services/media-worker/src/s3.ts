@@ -4,12 +4,16 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
+  UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import type { Config } from "./env.ts";
 import { inputError, JobError } from "./errors.ts";
@@ -176,6 +180,130 @@ export class Storage {
       );
     }
     return total;
+  }
+
+  /**
+   * Write a stream of chunks to one object without touching disk. Bytes are
+   * cut into `partSize` parts for a multipart upload; while one part uploads
+   * the next is read, so at most two parts sit in memory. A body that fits in
+   * a single part is sent as one PUT. On any error (or abort) the multipart
+   * upload is aborted, so no object and no orphaned parts are left behind.
+   * Returns the total bytes written; an empty body throws `emptyError()`
+   * before anything is written.
+   */
+  async uploadStream(
+    key: string,
+    body: AsyncIterable<Uint8Array>,
+    opts: { contentType: string; signal?: AbortSignal; partSize?: number; emptyError: () => Error }
+  ): Promise<number> {
+    const { contentType, signal, partSize = 16 * 1024 * 1024 } = opts;
+    if (partSize < 5 * 1024 * 1024) throw new Error("S3 parts must be at least 5 MiB.");
+
+    let pending: Uint8Array[] = [];
+    let pendingBytes = 0;
+    let total = 0;
+    let uploadId: string | undefined;
+    const parts: { ETag: string; PartNumber: number }[] = [];
+    let inFlight: Promise<void> | null = null;
+    let partNumber = 0;
+
+    const take = (): Buffer => {
+      const buf = Buffer.concat(pending, pendingBytes);
+      pending = [];
+      pendingBytes = 0;
+      return buf;
+    };
+
+    const sendPart = async (n: number, buf: Buffer): Promise<void> => {
+      const res = await this.#client.send(
+        new UploadPartCommand({
+          Bucket: this.#bucket,
+          Key: key,
+          UploadId: uploadId,
+          PartNumber: n,
+          Body: buf,
+          ContentLength: buf.length,
+        }),
+        { abortSignal: signal }
+      );
+      if (!res.ETag) throw new JobError("Storage did not acknowledge an uploaded part.", { retryable: true });
+      parts.push({ ETag: res.ETag, PartNumber: n });
+    };
+
+    const startPart = async (buf: Buffer): Promise<void> => {
+      if (inFlight) await inFlight;
+      if (!uploadId) {
+        const created = await this.#client.send(
+          new CreateMultipartUploadCommand({
+            Bucket: this.#bucket,
+            Key: key,
+            ContentType: contentType,
+            CacheControl: "no-cache",
+          }),
+          { abortSignal: signal }
+        );
+        if (!created.UploadId) throw new JobError("Storage did not start the upload.", { retryable: true });
+        uploadId = created.UploadId;
+      }
+      partNumber += 1;
+      const p = sendPart(partNumber, buf);
+      // Keep a rejection from going unhandled while the next part is read; it
+      // is rethrown when the next part (or the completion) awaits `inFlight`.
+      p.catch(() => {});
+      inFlight = p;
+    };
+
+    try {
+      for await (const chunk of body) {
+        if (chunk.byteLength === 0) continue;
+        pending.push(chunk);
+        pendingBytes += chunk.byteLength;
+        total += chunk.byteLength;
+        if (pendingBytes >= partSize) await startPart(take());
+      }
+      signal?.throwIfAborted();
+
+      if (!uploadId) {
+        if (total === 0) throw opts.emptyError();
+        const buf = take();
+        await this.#client.send(
+          new PutObjectCommand({
+            Bucket: this.#bucket,
+            Key: key,
+            Body: buf,
+            ContentLength: buf.length,
+            ContentType: contentType,
+            CacheControl: "no-cache",
+          }),
+          { abortSignal: signal }
+        );
+        return total;
+      }
+
+      if (pendingBytes > 0) await startPart(take());
+      if (inFlight) await inFlight;
+      inFlight = null;
+      parts.sort((a, b) => a.PartNumber - b.PartNumber);
+      await this.#client.send(
+        new CompleteMultipartUploadCommand({
+          Bucket: this.#bucket,
+          Key: key,
+          UploadId: uploadId,
+          MultipartUpload: { Parts: parts },
+        }),
+        { abortSignal: signal }
+      );
+      return total;
+    } catch (err) {
+      if (inFlight) await (inFlight as Promise<void>).catch(() => {});
+      if (uploadId) {
+        // Not under `signal`: an aborted job must still release its parts.
+        await this.#client
+          .send(new AbortMultipartUploadCommand({ Bucket: this.#bucket, Key: key, UploadId: uploadId }))
+          .catch((e: unknown) => log("warn", "s3_multipart_abort_failed", { key, err: e }));
+      }
+      throw err;
+    }
   }
 
   /** Delete these keys (best effort; returns how many deletes were sent without error). */
