@@ -52,29 +52,59 @@ async function fromBootstrapCookie(): Promise<RequestContext | null> {
   return { mode: "tenant-admin", tenantId: tenant.id };
 }
 
+/**
+ * The session cookie that may scope this request — only one that belongs to
+ * the host being served.
+ *
+ * The platform cookie is set on the apex domain (see `cookieDomain` in
+ * lib/auth/session.ts), so browsers also send it to every academy subdomain.
+ * Taking it first, as this once did, meant a platform admin browsing an
+ * academy got PLATFORM context (unfiltered) on any page whose ALS binding was
+ * lost — the learner catalogue then listed other academies' courses. So:
+ *  - academy host: only that academy's admin/learner session counts;
+ *  - platform host: only the platform session;
+ *  - apex: the platform session (apex pages are platform-owned).
+ * Anything else resolves to "no session" and falls through to the host.
+ */
 async function fromSession(): Promise<RequestContext | null> {
   let jar: { get(name: string): { value: string } | undefined };
+  let hostHeader: string | null = null;
   try {
-    const { cookies } = await import("next/headers");
+    const { cookies, headers } = await import("next/headers");
     jar = await cookies();
+    hostHeader = (await headers()).get("host");
   } catch {
     return null; // not in a request scope
   }
+  const host = resolveHost(hostHeader);
 
-  const platformToken = jar.get(COOKIE.platform)?.value;
-  const tenantToken = jar.get(COOKIE.tenant)?.value;
-  const clientToken = jar.get(COOKIE.client)?.value;
-  const token = platformToken ?? tenantToken ?? clientToken;
-  if (!token) return null;
+  const load = async (token: string | undefined) => {
+    if (!token) return null;
+    const s = await rawPrisma.session.findUnique({ where: { id: token } });
+    if (!s || s.revokedAt || s.expiresAt.getTime() < Date.now()) return null;
+    return s;
+  };
 
-  const s = await rawPrisma.session.findUnique({ where: { id: token } });
-  if (!s || s.revokedAt || s.expiresAt.getTime() < Date.now()) return null;
-
-  if (s.userType === "PLATFORM") return { mode: "platform", tenantId: null };
-  if (s.userType === "TENANT") {
-    return { mode: "tenant-admin", tenantId: s.tenantId };
+  if (host.mode === "tenant") {
+    const tenant = await rawPrisma.tenant.findUnique({ where: { slug: host.slug }, select: { id: true } });
+    if (!tenant) return null;
+    for (const name of [COOKIE.tenant, COOKIE.client] as const) {
+      const s = await load(jar.get(name)?.value);
+      if (!s || s.userType === "PLATFORM" || s.tenantId !== tenant.id) continue;
+      return s.userType === "TENANT"
+        ? { mode: "tenant-admin", tenantId: s.tenantId }
+        : { mode: "tenant-client", tenantId: s.tenantId };
+    }
+    return null;
   }
-  return { mode: "tenant-client", tenantId: s.tenantId };
+
+  if (host.mode === "platform" || host.mode === "apex") {
+    const s = await load(jar.get(COOKIE.platform)?.value);
+    if (s && s.userType === "PLATFORM") return { mode: "platform", tenantId: null };
+    return null;
+  }
+
+  return null;
 }
 
 async function fromHost(): Promise<RequestContext | null> {

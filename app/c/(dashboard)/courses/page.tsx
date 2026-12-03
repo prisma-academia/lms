@@ -17,8 +17,11 @@ export default async function CourseCatalogPage() {
 
   // Only public published courses are browsable; keep any already-enrolled
   // (e.g. privately onboarded) courses visible too.
+  // tenantId explicitly, not only via the Prisma guard: a catalogue must never
+  // depend on request-context resolution to stay inside its academy.
   const courses = await prisma.course.findMany({
     where: {
+      tenantId: actor.tenantId,
       status: "PUBLISHED",
       OR: [
         { visibility: "PUBLIC" },

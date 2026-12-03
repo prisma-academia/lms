@@ -37,11 +37,23 @@ const title = opt("title") || basename(file, extname(file));
 const vttPath = opt("vtt") || (existsSync(file.replace(/\.[^.]+$/, ".vtt")) ? file.replace(/\.[^.]+$/, ".vtt") : null);
 
 async function api(method, path, body) {
-  const res = await fetch(`${base}/api/v1${path}`, {
-    method,
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "user-agent": "prisma-lms-harness/1.0" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  // Network blips (resets, timeouts) are retried; reads are always safe to
+  // repeat, and the only writes here are idempotent per upload session.
+  let res;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      res = await fetch(`${base}/api/v1${path}`, {
+        method,
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "user-agent": "prisma-lms-harness/1.0" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      break;
+    } catch (err) {
+      if (attempt >= 5) throw err;
+      log(`network error on ${method} ${path} (${err.cause?.code ?? err.message}); retrying`);
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+  }
   const json = await res.json().catch(() => ({}));
   if (!res.ok || json.error) throw new Error(`${method} ${path} → ${res.status} ${json.error?.code ?? ""}: ${json.error?.message ?? ""}`);
   return json.data;
