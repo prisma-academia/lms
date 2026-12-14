@@ -9,6 +9,7 @@ import { discover } from "@/lib/integrations/oidc";
 import { configOf, openSecrets, sealSecrets, type IntegrationSecrets } from "@/lib/integrations/store";
 import { isAlertProvider, isSsoProvider, providerInfo, type ProviderId } from "@/lib/integrations/registry";
 import { ssoSettings } from "@/lib/integrations/sso";
+import { browserUrl, newSigningSecret } from "@/lib/integrations/portal-sso";
 import type { Prisma, TenantIntegration } from "@/lib/generated/prisma/client";
 
 /**
@@ -89,6 +90,31 @@ export async function prepare(provider: ProviderId, input: SaveInput, existing: 
   if (provider === "google_calendar") {
     if (!existing) throw bad("Connect Google Calendar with the Connect button.");
     return { name: "", config: { ...prevConfig, autoCreate: cfg.autoCreate === true }, secrets: prevSecrets };
+  }
+
+  if (provider === "portal_sso") {
+    const name = text(input.name ?? existing?.name, 80);
+    if (!name) throw bad("Give your portal a name. Learners see it.");
+    const url = (key: string, label: string): string | null => {
+      const raw = text(cfg[key] ?? (cfg[key] === undefined ? prevConfig[key] : ""), 500);
+      if (!raw) return null;
+      const ok = browserUrl(raw);
+      if (!ok) throw bad(`${label} must be a full https:// address.`);
+      return ok;
+    };
+    const loginUrl = url("loginUrl", "Login URL");
+    const config: Record<string, unknown> = {
+      loginUrl,
+      logoutUrl: url("logoutUrl", "Logout URL"),
+      accountUrl: url("accountUrl", "Manage-account URL"),
+      autoRedirect: cfg.autoRedirect === true,
+      jit: cfg.jit === true,
+      allowEnrol: cfg.allowEnrol === true,
+      markManaged: cfg.markManaged !== false,
+    };
+    if (config.autoRedirect && !loginUrl) throw bad("Set a login URL to send learners straight to your portal.");
+    // Generated here, never typed: a fresh one on connect, the saved one on edit.
+    return { name, config, secrets: { signingSecret: prevSecrets.signingSecret || newSigningSecret() } };
   }
 
   if (isSsoProvider(provider)) {

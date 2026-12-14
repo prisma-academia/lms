@@ -21,6 +21,18 @@ export const SSO_MESSAGES: Record<string, string> = {
   email_unverified: "Your identity provider has not verified that email address.",
   no_email: "Your identity provider did not share an email address.",
   error: "Something went wrong signing you in. Please try again.",
+  // Portal single sign-on (signed token from the academy's own portal).
+  used: "That sign-in link was already used. Open the academy from your portal again.",
+  malformed: "That sign-in link is incomplete. Open the academy from your portal again.",
+  not_yet_valid: "That sign-in link is not valid yet. Check your device's clock, then open the academy from your portal again.",
+  lifetime_too_long: "Your portal's sign-in could not be accepted. Contact the academy.",
+  bad_header: "Your portal's sign-in could not be verified. Contact the academy.",
+  bad_signature: "Your portal's sign-in could not be verified. Contact the academy.",
+  wrong_audience: "That sign-in link was made for a different academy.",
+  missing_claim: "Your portal's sign-in was missing details we need. Contact the academy.",
+  conflict: "Your account here is linked to a different portal account. Contact the academy.",
+  rate_limited: "Too many sign-in attempts. Please wait a few minutes and try again.",
+  portal_loop: "We could not sign you in through your portal. Sign in below, or try your portal again.",
 };
 
 export function ssoMessage(reason: string | null | undefined): string | null {

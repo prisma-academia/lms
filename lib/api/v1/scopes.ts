@@ -31,6 +31,7 @@ export const API_SCOPES = {
   "events:read": "Read calendar events and live classes",
   "events:write": "Create, update, delete calendar events",
   "webhooks:manage": "Subscribe and unsubscribe webhooks (REST hooks)",
+  "analytics:read": "Read learner, course and cohort performance analytics",
 } as const;
 
 export type ApiScope = keyof typeof API_SCOPES;

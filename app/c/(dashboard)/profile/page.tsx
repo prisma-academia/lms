@@ -7,13 +7,14 @@ import { formatDate } from "@/lib/format";
 import { parseClientProfile } from "@/lib/schemas/client-profile";
 import { ownAvatarSrc } from "@/lib/profile/files";
 import { ProfileEditor } from "./profile-editor";
+import { portalConnection } from "@/lib/integrations/portal-sso";
 
 export default async function ClientProfilePage() {
   const actor = await requireClientPage();
   const [client, tenant, awards] = await Promise.all([
     prisma.client.findUnique({
       where: { id: actor.clientId },
-      select: { email: true, firstName: true, lastName: true, phone: true, profileJson: true },
+      select: { email: true, firstName: true, lastName: true, phone: true, profileJson: true, managedExternally: true },
     }),
     prisma.tenant.findUnique({ where: { id: actor.tenantId }, select: { settingsJson: true } }),
     // Certificates the academy issued: shown beside the learner's own, so they
@@ -32,6 +33,13 @@ export default async function ClientProfilePage() {
     }),
   ]);
   if (!client) redirect("/auth/login");
+
+  // Read-only when the academy's own portal owns the account. The banner
+  // names the portal and links to its account page when one is set.
+  const portal = client.managedExternally ? await portalConnection(actor.tenantId) : null;
+  const managedBy = client.managedExternally
+    ? { name: portal?.settings.name ?? "your organisation", accountUrl: portal?.settings.accountUrl ?? null }
+    : null;
 
   // Never throws: a profile stored by an older release still opens here.
   const profile = parseClientProfile(client.profileJson);
@@ -52,6 +60,7 @@ export default async function ClientProfilePage() {
       }}
       initialAvatarSrc={ownAvatarSrc(profile)}
       uploadsEnabled={s3Configured()}
+      managedBy={managedBy}
       issued={awards.map((award) => ({
         id: award.id,
         name: award.certificate.name,

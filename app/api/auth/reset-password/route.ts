@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { managedAccountError } from "@/lib/auth/managed-account";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/db/client";
 import { resolveHost } from "@/lib/auth/context";
@@ -156,6 +157,7 @@ export async function POST(request: Request) {
       if (!client || client.status !== "ACTIVE" || client.tenantId !== tenant.id) {
         throw new DomainError(400, "invalid_token", "This link is no longer valid.");
       }
+      if (client.managedExternally) throw managedAccountError();
       const reuse = await assertNotReused("CLIENT", client.id, password);
       if (!reuse.ok) throw new DomainError(400, "password_reused", "Cannot reuse a recent password.");
       const passwordHash = await hashPassword(password);

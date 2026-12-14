@@ -107,6 +107,12 @@ export type ApiCtx<P> = {
   query<S extends z.ZodType>(schema: S): z.infer<S>;
   /** Fields to spread into `audit()`. */
   auditActor: { actorType: "API_KEY"; actorId: string; tenantId: string; ip: string | null; userAgent: string | null };
+  /**
+   * Demand a further scope inside a handler, for a body field that reaches
+   * into another resource family (e.g. `courseIds` on a launch needs
+   * `enrollments:write`). Throws 403 insufficient_scope.
+   */
+  requireScope(scope: ApiScope): void;
 };
 
 export type ApiResult = {
@@ -324,6 +330,11 @@ export function createApiRoute(deps: PipelineDeps) {
               return schema.parse(obj);
             },
             auditActor: { actorType: "API_KEY", actorId: k.id, tenantId: k.tenantId, ip, userAgent },
+            requireScope(scope) {
+              if (!actor.scopes.has(scope)) {
+                throw new DomainError(403, "insufficient_scope", `This API key lacks the "${scope}" scope.`);
+              }
+            },
           };
 
           // ── 7. Idempotency. ──

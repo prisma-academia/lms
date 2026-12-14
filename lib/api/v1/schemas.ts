@@ -73,6 +73,34 @@ export const EventListQuery = ListQuery.extend({
 const name = z.string().trim().min(1).max(100);
 const externalId = z.string().trim().min(1).max(200);
 
+/**
+ * The learner-facing profile fields an outside system may set — what the
+ * learner edits under "About you". Each key is optional; null clears it.
+ * Validated again (and cleaned to plain text) by lib/schemas/client-profile.
+ */
+export const LearnerProfileInput = z
+  .object({
+    displayName: z.string().trim().min(1).max(200),
+    headline: z.string().trim().max(120).nullable(),
+    bio: z.string().trim().max(1500).nullable(),
+    location: z.string().trim().max(120).nullable(),
+    dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.").nullable(),
+    links: z
+      .object({
+        website: z.string().max(300).nullable(),
+        linkedin: z.string().max(300).nullable(),
+        github: z.string().max(300).nullable(),
+        x: z.string().max(300).nullable(),
+      })
+      .partial(),
+  })
+  .partial()
+  .describe("Profile fields shown on the learner's profile page. Links must be https.");
+
+const managedExternally = z
+  .boolean()
+  .describe("Your system owns this account: name, email, phone, profile and password become read-only for the learner in the academy.");
+
 export const LearnerCreate = z.object({
   email: z.email(),
   firstName: name.optional(),
@@ -80,6 +108,8 @@ export const LearnerCreate = z.object({
   otherName: z.string().trim().max(100).optional(),
   phone: z.string().trim().max(40).optional(),
   externalId: externalId.optional(),
+  managedExternally: managedExternally.optional(),
+  profile: LearnerProfileInput.optional(),
 });
 
 export const LearnerPatch = z
@@ -90,6 +120,8 @@ export const LearnerPatch = z
     otherName: z.string().trim().max(100).nullable(),
     phone: z.string().trim().max(40).nullable(),
     externalId: externalId.nullable(),
+    managedExternally,
+    profile: LearnerProfileInput,
   })
   .partial();
 
@@ -103,6 +135,22 @@ export const LearnerBulk = z.object({
 });
 
 export const LoginLinkCreate = z.object({
+  redirectPath: z.string().max(500).optional().describe("Where to land after sign-in, a path on the academy site (default /dashboard)."),
+  expiresInMinutes: z.number().int().min(1).max(60).default(5),
+});
+
+/** POST /sso/launch — provision (or refresh) a learner and hand back a sign-in URL. */
+export const SsoLaunch = z.object({
+  externalId: externalId.describe("Your id for the learner. The learner is created or updated by it."),
+  email: z.email(),
+  firstName: name.optional(),
+  lastName: name.optional(),
+  otherName: z.string().trim().max(100).optional(),
+  phone: z.string().trim().max(40).optional(),
+  profile: LearnerProfileInput.optional(),
+  managedExternally: managedExternally.default(true),
+  courseIds: z.array(id).max(50).optional().describe("Published courses to enrol the learner on (idempotent). Needs enrollments:write."),
+  groupIds: z.array(id).max(50).optional().describe("Groups to add the learner to (idempotent). Needs groups:write."),
   redirectPath: z.string().max(500).optional().describe("Where to land after sign-in, a path on the academy site (default /dashboard)."),
   expiresInMinutes: z.number().int().min(1).max(60).default(5),
 });
@@ -178,6 +226,7 @@ export const Learner = z.object({
   phone: z.string().nullable(),
   status: z.enum(["ACTIVE", "SUSPENDED"]),
   externalId: z.string().nullable(),
+  managedExternally: z.boolean(),
   createdAt: iso,
   lastLoginAt: isoNullable,
 });
@@ -444,6 +493,17 @@ export const Me = z.object({
 });
 
 export const LoginLink = z.object({ url: z.string(), expiresAt: iso });
+
+export const SsoLaunchResult = z.object({
+  learner: Learner,
+  created: z.boolean().describe("True when this call created the learner."),
+  url: z.string().describe("One-time sign-in URL. Redirect the learner's browser to it before expiresAt."),
+  expiresAt: iso,
+  enrolled: z.array(z.object({ courseId: z.string(), enrollmentId: z.string(), created: z.boolean() })),
+  groupsAdded: z.array(z.string()).describe("Group ids the learner was newly added to."),
+});
+
+export const SignOutResult = z.object({ learnerId: z.string(), sessionsRevoked: z.number().int() });
 
 export const BulkResult = z.object({
   created: z.number().int(),

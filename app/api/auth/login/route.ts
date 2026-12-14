@@ -19,6 +19,7 @@ import { handleError, DomainError } from "@/lib/api/errors";
 import { requireCsrf } from "@/lib/api/csrf-guard";
 
 import { clientProfileIncomplete } from "@/lib/auth/client-profile";
+import { MANAGED_ACCOUNT_CODE } from "@/lib/auth/managed-account";
 import { safeNextPath } from "@/lib/auth/next-path";
 import { isTenantBillingBlocked } from "@/lib/tenant/plan";
 
@@ -199,6 +200,16 @@ async function loginClient(
   if (!user || user.status !== "ACTIVE") {
     await recordLoginAttempt(identifier, "tenant-client", false, meta.ip);
     throw new DomainError(401, "invalid_credentials", "Invalid credentials.");
+  }
+  // A learner the academy's portal owns signs in only through that portal (SSO launch or signed
+  // token). A password set before the account became managed must not open a side door.
+  if (user.managedExternally) {
+    await recordLoginAttempt(identifier, "tenant-client", false, meta.ip);
+    throw new DomainError(
+      403,
+      MANAGED_ACCOUNT_CODE,
+      "Your account is managed by your organisation's portal. Open the academy from there; you will be signed in automatically."
+    );
   }
   if (!user.passwordHash) {
     await recordLoginAttempt(identifier, "tenant-client", false, meta.ip);

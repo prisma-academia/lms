@@ -63,6 +63,8 @@ export const RATE_PRESETS = {
   RESET_PASSWORD: { name: "reset-password", limit: 10, windowSeconds: 15 * 60 },
   CHANGE_PASSWORD: { name: "change-password", limit: 10, windowSeconds: 15 * 60 },
   REGISTER: { name: "register", limit: 5, windowSeconds: 30 * 60 },
+  /** Portal SSO token redemptions per IP. Generous: a school lab shares one IP. */
+  PORTAL_SSO: { name: "portal-sso", limit: 120, windowSeconds: 5 * 60 },
   /**
    * Essay grading spends real money per call, and quiz retries are unlimited, so
    * one logged-in account in a loop is an unbounded bill. NOTE: this limiter

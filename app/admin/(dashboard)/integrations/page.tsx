@@ -5,6 +5,7 @@ import { encryptionConfigured } from "@/lib/crypto/secret-box";
 import { listIntegrations } from "@/lib/integrations/store";
 import { googleConfigured, googleRedirectUri } from "@/lib/integrations/google";
 import { ssoRedirectUri } from "@/lib/integrations/sso";
+import { portalTokenUrl } from "@/lib/integrations/portal-sso";
 import { feedStatus } from "@/lib/calendar/feeds";
 import { PageHeader } from "@/components/shell";
 import { IntegrationsHub } from "./hub";
@@ -29,6 +30,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         encryptionReady={encryptionConfigured()}
         googleReady={googleConfigured()}
         ssoRedirectUri={tenant ? ssoRedirectUri(tenant.slug) : ""}
+        portalTokenUrl={tenant ? portalTokenUrl(tenant.slug) : ""}
         googleRedirectUri={googleRedirectUri()}
         staffFeed={feed}
         googleOutcome={google ?? null}

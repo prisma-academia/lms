@@ -10,6 +10,7 @@ import { zoomWhoAmI } from "@/lib/integrations/zoom";
 import { zoomCredsOf } from "@/lib/integrations/meetings";
 import { googlePrimaryCalendar } from "@/lib/integrations/google";
 import { ensureDiscovery } from "@/lib/integrations/sso";
+import { PORTAL_PROVIDER, portalSettings, portalSigningSecret } from "@/lib/integrations/portal-sso";
 
 /**
  * POST — "Send test" / "Test connection". Alert channels get a test message;
@@ -40,6 +41,10 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
           if (!token) throw new Error("No Google token saved. Connect again.");
           const cal = await googlePrimaryCalendar(token);
           message = `Connected to Google Calendar${cal.id ? ` (${cal.id})` : ""}.`;
+        } else if (row.provider === PORTAL_PROVIDER) {
+          if (!portalSigningSecret(row)) throw new Error("The signing secret cannot be read. Rotate it to make a new one.");
+          const s = portalSettings(row);
+          message = `Ready. Tokens signed with the secret are accepted${s.jit ? "; new learners are created" : ""}${s.loginUrl ? "; signed-out learners go to your login URL" : ""}.`;
         } else if (isSsoProvider(row.provider)) {
           const doc = await ensureDiscovery(row, { fresh: true });
           message = `The provider answered. Issuer: ${doc.issuer}. Try it from the sign-in page.`;

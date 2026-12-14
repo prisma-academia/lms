@@ -13,7 +13,7 @@ import { emitEvent } from "@/lib/integrations/events";
  * Any PUBLISHED course, including private and paid ones (comped / offline
  * payment). Idempotent: an existing enrolment is returned unchanged. The
  * confirmation email and `enrollment.created` happen on the first enrolment
- * only; the email is best-effort.
+ * only; the email is best-effort and skipped for portal-managed learners.
  */
 export async function enrollLearner(tenantId: string, input: { clientId: string; courseId: string }) {
   const course = await prisma.course.findFirst({
@@ -41,7 +41,9 @@ export async function enrollLearner(tenantId: string, input: { clientId: string;
   });
 
   if (!existing) {
-    if (client.email) {
+    // A portal-managed learner hears about it from the portal (enrollment.created below), and
+    // signs in only through it, so an e-mail pointing at /my-courses would lead to a dead end.
+    if (client.email && !client.managedExternally) {
       try {
         const branding = await loadTenantBrandingById(tenantId);
         await sendEmail({

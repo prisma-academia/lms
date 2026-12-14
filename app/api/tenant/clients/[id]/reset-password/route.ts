@@ -21,6 +21,9 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     if (!target || target.tenantId !== actor.tenantId) {
       throw new DomainError(404, "not_found", "Client not found.");
     }
+    if (target.managedExternally) {
+      throw new DomainError(409, "account_managed_externally", "This learner's account is managed by your portal. Reset the password there, or hand the account back to the academy first.");
+    }
     const tenant = await prisma.tenant.findUnique({ where: { id: actor.tenantId } });
     if (!tenant) throw new DomainError(404, "not_found", "Tenant not found.");
 

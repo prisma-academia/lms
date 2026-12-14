@@ -45,7 +45,8 @@ function initials(label: string): string {
 /* -------------------------------------------------------------------------- */
 
 function PhotoControl({ name, src }: { name: string; src: string | null }) {
-  const { uploadsEnabled, save, saving } = useProfileEditor();
+  const { uploadsEnabled: storage, readOnly, save, saving } = useProfileEditor();
+  const uploadsEnabled = storage && !readOnly;
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -280,6 +281,7 @@ export function ProfileEditor({
   initialAvatarSrc,
   uploadsEnabled,
   issued,
+  managedBy = null,
 }: {
   initialProfile: ClientProfile;
   initialAccount: ProfileAccount;
@@ -287,7 +289,13 @@ export function ProfileEditor({
   /** Whether this academy has file storage; without it there is no photo or proof upload. */
   uploadsEnabled: boolean;
   issued: IssuedCertificate[];
+  /**
+   * Set when the academy's own portal owns this account
+   * (Client.managedExternally): the page is read-only and says where to go.
+   */
+  managedBy?: { name: string; accountUrl: string | null } | null;
 }) {
+  const readOnly = managedBy !== null;
   const router = useRouter();
   const { toast } = useToast();
   const report = useApiError();
@@ -295,7 +303,7 @@ export function ProfileEditor({
   const [account, setAccount] = useState(initialAccount);
   const [avatarSrc, setAvatarSrc] = useState(initialAvatarSrc);
   // A learner with no name yet is here to give one: start with that form open.
-  const welcome = initialProfile.displayName === "";
+  const welcome = initialProfile.displayName === "" && !readOnly;
   const [open, setOpen] = useState<OpenTarget | null>(welcome ? { section: "basics" } : null);
   const [dirty, setDirtyState] = useState(false);
   const [refusals, setRefusals] = useState(0);
@@ -320,11 +328,11 @@ export function ProfileEditor({
 
   const requestOpen = useCallback(
     (target: OpenTarget) => {
-      if (!guard()) return false;
+      if (readOnly || !guard()) return false;
       setOpen(target);
       return true;
     },
-    [guard]
+    [guard, readOnly]
   );
 
   /** Close the open form and hand focus back to its section's heading. */
@@ -384,6 +392,7 @@ export function ProfileEditor({
       profile,
       account,
       uploadsEnabled,
+      readOnly,
       open,
       requestOpen,
       guard,
@@ -393,7 +402,7 @@ export function ProfileEditor({
       saving,
       save,
     }),
-    [profile, account, uploadsEnabled, open, requestOpen, guard, close, setDirty, refusals, saving, save]
+    [profile, account, uploadsEnabled, readOnly, open, requestOpen, guard, close, setDirty, refusals, saving, save]
   );
 
   const name = profile.displayName || [account.firstName, account.lastName].filter(Boolean).join(" ") || account.email;
@@ -401,6 +410,27 @@ export function ProfileEditor({
   return (
     <ProfileEditorProvider value={context}>
       <div className="flex w-full max-w-3xl flex-col gap-5">
+        {managedBy ? (
+          <div role="note" className="flex flex-col gap-3 rounded-[14px] border-2 border-border bg-muted/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex items-start gap-2 text-sm font-medium text-foreground">
+              <Icon name="lock" className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>
+                <strong className="font-bold">Your account is managed by {managedBy.name}.</strong> To change your name, email,
+                phone, profile or password, update them there. Changes appear here the next time you sign in.
+              </span>
+            </p>
+            {managedBy.accountUrl ? (
+              <a
+                href={managedBy.accountUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border-2 border-border bg-background px-3 text-sm font-bold text-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Manage account <Icon name="external-link" className="size-3.5" aria-hidden />
+              </a>
+            ) : null}
+          </div>
+        ) : null}
         <header className="rounded-[14px] border-2 border-border bg-card p-4 shadow-md sm:p-5">
           <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-start sm:gap-5 sm:text-left">
             <PhotoControl name={name} src={avatarSrc} />
@@ -410,7 +440,7 @@ export function ProfileEditor({
               </h1>
               {profile.headline ? (
                 <p className="mt-1 text-[15px] font-medium text-foreground">{profile.headline}</p>
-              ) : (
+              ) : readOnly ? null : (
                 <p className="mt-1 text-sm font-medium text-muted-foreground">
                   {welcome && !profile.displayName
                     ? "Add the name you'd like to be called. Everything else can wait until you are ready."
@@ -431,7 +461,7 @@ export function ProfileEditor({
               </p>
             </div>
           </div>
-          <Completeness issuedCount={issued.length} />
+          {readOnly ? null : <Completeness issuedCount={issued.length} />}
         </header>
 
         <BasicsSection />

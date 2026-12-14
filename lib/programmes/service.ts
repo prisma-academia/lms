@@ -320,8 +320,9 @@ export async function enrollInProgramme(
     );
   }
 
-  // Confirmation email, best-effort.
-  if (client.email && (!existing || opts.emailOnRepeat)) {
+  // Confirmation email, best-effort. Not for portal-managed learners: the portal tells them
+  // (enrollment.created above) and they cannot sign in here directly.
+  if (client.email && !client.managedExternally && (!existing || opts.emailOnRepeat)) {
     try {
       const branding = await loadTenantBrandingById(actor.tenantId);
       await sendEmail({

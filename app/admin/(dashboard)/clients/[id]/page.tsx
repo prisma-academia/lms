@@ -1,12 +1,14 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db/client";
 import { requireTenantPage } from "@/lib/auth/page-guards";
-import { PERMISSIONS } from "@/lib/auth/permissions";
+import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { PageHeader, Card } from "@/components/shell";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { parseClientProfile } from "@/lib/schemas/client-profile";
 import { staffAvatarSrc } from "@/lib/profile/files";
 import { ClientResetPasswordAction } from "./reset-action";
+import { ManagedAccountAction } from "./managed-action";
+import { portalConnection } from "@/lib/integrations/portal-sso";
 import { ClientProfileView } from "./client-profile-view";
 import { tenantFormatContext } from "@/lib/tenant/format-context";
 
@@ -20,8 +22,9 @@ export default async function ClientDetailPage({
   const client = await prisma.client.findUnique({ where: { id } });
   if (!client || client.tenantId !== actor.tenantId) notFound();
 
-  const [formatContext, awards] = await Promise.all([
+  const [formatContext, portal, awards] = await Promise.all([
     tenantFormatContext(actor.tenantId),
+    portalConnection(actor.tenantId),
     prisma.certificateAward.findMany({
       where: { clientId: client.id },
       orderBy: { issuedAt: "desc" },
@@ -53,6 +56,8 @@ export default async function ClientDetailPage({
     { label: "Other name", value: client.otherName ?? "—" },
     { label: "Phone", value: client.phone ?? "—" },
     { label: "Status", value: client.status.charAt(0) + client.status.slice(1).toLowerCase() },
+    ...(client.externalId ? [{ label: "Portal id (externalId)", value: client.externalId }] : []),
+    ...(client.managedExternally ? [{ label: "Account managed by", value: portal?.settings.name ?? "Your portal" }] : []),
     { label: "Joined", value: formatDateTime(client.createdAt, formatContext) },
     { label: "Last signed in", value: formatDateTime(client.lastLoginAt, formatContext, "Never") },
   ];
@@ -70,13 +75,20 @@ export default async function ClientDetailPage({
             </div>
           ))}
         </dl>
-        <ClientResetPasswordAction clientId={client.id} />
+        {client.managedExternally ? null : <ClientResetPasswordAction clientId={client.id} />}
+        <ManagedAccountAction
+          clientId={client.id}
+          managed={client.managedExternally}
+          portalName={portal?.settings.name ?? null}
+          canWrite={hasPermission(actor, PERMISSIONS.TENANT_CLIENTS_WRITE.key)}
+        />
       </Card>
 
       <ClientProfileView
         clientId={client.id}
         profile={profile}
         avatarSrc={staffAvatarSrc(client.id, profile)}
+        managedBy={client.managedExternally ? (portal?.settings.name ?? "your portal") : null}
         issued={awards.map((award) => ({
           id: award.id,
           name: award.certificate.name,

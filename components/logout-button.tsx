@@ -22,8 +22,10 @@ export function LogoutButton({
   const [pending, setPending] = useState(false);
   async function onClick() {
     setPending(true);
-    await apiPost(endpoint, {}, { headers: { "x-logout-context": logoutContext } });
-    window.location.href = postLogoutPath;
+    const res = await apiPost<{ ok: boolean; redirectTo?: string | null }>(endpoint, {}, { headers: { "x-logout-context": logoutContext } });
+    // A learner whose academy signs in through its own portal is sent where
+    // the server says (the portal's logout page); everyone else as before.
+    window.location.href = res.data?.redirectTo || postLogoutPath;
   }
   return (
     <Button variant="outline" size={size} className={className} disabled={pending} onClick={onClick}>

@@ -7,6 +7,7 @@ import { listIntegrations, toView } from "@/lib/integrations/store";
 import { SaveBody, saveIntegration } from "@/lib/integrations/manage";
 import { providerInfo } from "@/lib/integrations/registry";
 import { prisma } from "@/lib/db/client";
+import { PORTAL_PROVIDER, portalSigningSecret } from "@/lib/integrations/portal-sso";
 
 /** GET: every connection, secrets masked. POST: connect a provider. */
 
@@ -43,7 +44,9 @@ export async function POST(request: Request) {
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
-    return ok({ integration: toView(row) }, undefined, 201);
+    // The portal's signing secret is generated on connect and shown this once.
+    const signingSecret = row.provider === PORTAL_PROVIDER ? portalSigningSecret(row) : null;
+    return ok({ integration: toView(row), ...(signingSecret ? { signingSecret } : {}) }, undefined, 201);
   } catch (e) {
     return handleError(e);
   }

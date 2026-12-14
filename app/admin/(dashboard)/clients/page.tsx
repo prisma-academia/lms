@@ -24,6 +24,7 @@ export default async function ClientsPage() {
         lastName: true,
         phone: true,
         status: true,
+        managedExternally: true,
         lastLoginAt: true,
       },
     }),

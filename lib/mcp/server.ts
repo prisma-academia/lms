@@ -48,10 +48,22 @@ function jsonSchemaOf(s: z.ZodType): Json {
   return out;
 }
 
+/**
+ * "/analytics/courses/{id}" → "course id": named after the path segment the id
+ * belongs to, not the tag (an Analytics tool's id is a course or a learner).
+ */
+function idLabel(path: string): string {
+  const segs = path.split("/");
+  const owner = segs[segs.indexOf("{id}") - 1] ?? "";
+  if (owner === "staff") return "staff member id";
+  const noun = owner.replace(/-/g, " ").replace(/zzes$/, "z").replace(/s$/, "");
+  return `${noun || "resource"} id`;
+}
+
 function planFor(op: Operation): ToolPlan {
   const params = pathParamsOf(op.path);
   const shape: Record<string, z.ZodType> = {};
-  for (const p of params) shape[p] = z.string().min(1).describe(`The ${p === "id" ? `${op.tag.toLowerCase().replace(/s$/, "")} id` : p}.`);
+  for (const p of params) shape[p] = z.string().min(1).describe(`The ${p === "id" ? idLabel(op.path) : p}.`);
   const queryKeys = op.query ? Object.keys(op.query.shape) : [];
   if (op.query) Object.assign(shape, op.query.shape);
 

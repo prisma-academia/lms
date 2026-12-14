@@ -481,6 +481,7 @@ This is the **canonical, locked stack**. Do not substitute, do not add alternati
 | CSRF | hand-rolled, double-submit cookie | — | Implemented in `@/lib/auth/csrf.ts` using `node:crypto` `randomBytes` + `timingSafeEqual`. Do not install `@edge-csrf/*`, `csurf`, or any CSRF package. |
 | Random / OTP / temp passwords | `node:crypto` | builtin | `randomInt(0, 1_000_000)` for 6-digit OTPs, `randomBytes` for temp passwords and session IDs. No third-party RNG. |
 | Constant-time compare | `node:crypto` `timingSafeEqual` | builtin | Required for OTP code comparison, CSRF token comparison, and any other secret comparison. Never use `===` for secrets. |
+| Inbound portal SSO tokens | `node:crypto` `createHmac` + `timingSafeEqual` | builtin | An academy's own portal signs learners in with a short-lived HS256 token in the JWT compact form (`@/lib/auth/sso-token.ts`). It is parsed and checked by hand: `alg` exactly `HS256`, ≤ 5 min lifetime, single-use `jti`. It only ever starts an ordinary opaque `Session`. This is not a JWT session and adds no JWT library: the bans in §16.11 still hold. |
 | Rate limiting | `@upstash/ratelimit` + `@upstash/redis` | latest stable | Infrastructure, not auth logic. For auth, OTP, and password-change endpoints per §11. |
 
 **Hand-rolled auth surface (must exist in this repo, not imported):**

@@ -84,6 +84,7 @@ function render(profile: ClientProfile, open: OpenTarget | null, node: React.Rea
     profile,
     account: { email: "ada@example.test", firstName: "Ada", lastName: "Okafor", phone: "+234 801 234 5678" },
     uploadsEnabled: true,
+    readOnly: false,
     open,
     requestOpen: () => true,
     guard: () => true,

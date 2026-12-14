@@ -40,6 +40,8 @@ export const ROUTE_MODULES: Record<string, () => Promise<Record<string, unknown>
   "groups/[id]": () => import("@/app/api/v1/groups/[id]/route"),
   "groups": () => import("@/app/api/v1/groups/route"),
   "learners/[id]/login-link": () => import("@/app/api/v1/learners/[id]/login-link/route"),
+  "learners/[id]/sign-out": () => import("@/app/api/v1/learners/[id]/sign-out/route"),
+  "sso/launch": () => import("@/app/api/v1/sso/launch/route"),
   "learners/[id]/reactivate": () => import("@/app/api/v1/learners/[id]/reactivate/route"),
   "learners/[id]": () => import("@/app/api/v1/learners/[id]/route"),
   "learners/[id]/suspend": () => import("@/app/api/v1/learners/[id]/suspend/route"),
@@ -104,4 +106,10 @@ export const ROUTE_MODULES: Record<string, () => Promise<Record<string, unknown>
   "settings": () => import("@/app/api/v1/settings/route"),
   "staff/[id]": () => import("@/app/api/v1/staff/[id]/route"),
   "staff": () => import("@/app/api/v1/staff/route"),
+  // Performance analytics (./operations-analytics.ts).
+  "analytics/overview": () => import("@/app/api/v1/analytics/overview/route"),
+  "analytics/courses/[id]": () => import("@/app/api/v1/analytics/courses/[id]/route"),
+  "analytics/courses": () => import("@/app/api/v1/analytics/courses/route"),
+  "analytics/learners/[id]": () => import("@/app/api/v1/analytics/learners/[id]/route"),
+  "analytics/learners": () => import("@/app/api/v1/analytics/learners/route"),
 };

@@ -24,6 +24,8 @@ type Props = {
   encryptionReady: boolean;
   googleReady: boolean;
   ssoRedirectUri: string;
+  /** Where the academy's portal sends learners with a signed token. */
+  portalTokenUrl: string;
   googleRedirectUri: string;
   staffFeed: FeedStatus | null;
   googleOutcome: string | null;
@@ -153,7 +155,7 @@ export function IntegrationsHub(props: Props) {
             rows={byProvider.get(open.id) ?? []}
             canWrite={props.canWrite && props.encryptionReady}
             googleReady={props.googleReady}
-            redirectUri={open.category === "sso" ? props.ssoRedirectUri : props.googleRedirectUri}
+            redirectUri={open.id === "portal_sso" ? props.portalTokenUrl : open.category === "sso" ? props.ssoRedirectUri : props.googleRedirectUri}
             onSaved={(row) => {
               upsertRow(row);
               refreshMeetingExclusivity(row);
@@ -238,7 +240,7 @@ function blankForm(p: ProviderInfo): FormState {
   const config: Record<string, unknown> = {};
   for (const f of p.fields) {
     if (f.type === "events") config[f.key] = DEFAULT_ALERT_EVENTS.filter((e) => WEBHOOK_EVENTS.some((w) => w.type === e && w.live));
-    if (f.type === "toggle") config[f.key] = false;
+    if (f.type === "toggle") config[f.key] = f.defaultOn === true;
     if (f.type === "select") config[f.key] = f.options?.[0]?.value ?? "";
   }
   return { name: "", config, secrets: {}, enabled: true };
@@ -275,6 +277,8 @@ function ProviderSheet({
   const [form, setForm] = useState<FormState>(() => (current ? formFor(current) : blankForm(p)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The portal's signing secret, shown once after connecting or rotating.
+  const [revealed, setRevealed] = useState<string | null>(null);
 
   function edit(target: string | "new") {
     const row = rows.find((r) => r.id === target);
@@ -290,8 +294,8 @@ function ProviderSheet({
     setError(null);
     const body = { provider: p.id, name: form.name, config: form.config, secrets: form.secrets, enabled: form.enabled };
     const res = current
-      ? await apiPatch<{ integration: IntegrationView }>(`/api/tenant/integrations/${current.id}`, body)
-      : await apiPost<{ integration: IntegrationView }>("/api/tenant/integrations", body);
+      ? await apiPatch<{ integration: IntegrationView; signingSecret?: string }>(`/api/tenant/integrations/${current.id}`, body)
+      : await apiPost<{ integration: IntegrationView; signingSecret?: string }>("/api/tenant/integrations", body);
     setBusy(false);
     if (!res.data) {
       setError(res.error?.message ?? "Could not save.");
@@ -300,7 +304,25 @@ function ProviderSheet({
     onSaved(res.data.integration);
     setEditing(res.data.integration.id);
     setForm(formFor(res.data.integration));
+    if (res.data.signingSecret) setRevealed(res.data.signingSecret);
     toast(current ? "Saved." : `${p.name} connected.`);
+  }
+
+  async function rotate(row: IntegrationView) {
+    const yes = await confirm({
+      title: "Make a new signing secret?",
+      description: "Tokens signed with the current secret stop working at once. Put the new secret in your portal straight after.",
+      confirmLabel: "Rotate secret",
+      destructive: true,
+    });
+    if (!yes) return;
+    setBusy(true);
+    const res = await apiPost<{ integration: IntegrationView; signingSecret: string }>(`/api/tenant/integrations/${row.id}/rotate-secret`, {});
+    setBusy(false);
+    if (!res.data) return toast(res.error?.message ?? "Could not rotate the secret.");
+    onSaved(res.data.integration);
+    setRevealed(res.data.signingSecret);
+    toast("New signing secret made.");
   }
 
   async function test(row: IntegrationView) {
@@ -361,7 +383,7 @@ function ProviderSheet({
           <Steps steps={p.steps} redirectUri={redirectUri} />
           {p.category === "sso" || p.id === "google_calendar" ? (
             <p className="mt-2 text-xs font-medium text-muted-foreground">
-              {p.category === "sso" ? "Redirect URI for your identity provider:" : "The platform's redirect URI (set by the operator):"}{" "}
+              {p.id === "portal_sso" ? "Token endpoint (send learners here):" : p.category === "sso" ? "Redirect URI for your identity provider:" : "The platform's redirect URI (set by the operator):"}{" "}
               <code className="break-all font-bold">{redirectUri}</code>
             </p>
           ) : null}
@@ -424,6 +446,29 @@ function ProviderSheet({
           </p>
         ) : null}
 
+        {p.id === "portal_sso" && revealed ? (
+          <div role="status" className="rounded-[10px] border-2 border-primary bg-muted/40 p-4">
+            <p className="text-sm font-bold">Signing secret — copy it now</p>
+            <p className="mt-1 text-xs font-medium text-muted-foreground">It is shown only this once. Keep it on your portal&rsquo;s server; anyone holding it can sign learners in.</p>
+            <code className="mt-2 block break-all rounded bg-background px-2 py-1.5 text-xs font-bold">{revealed}</code>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="mt-2"
+              onClick={() => {
+                void navigator.clipboard?.writeText(revealed).then(() => toast("Copied."));
+              }}
+            >
+              Copy
+            </Button>
+          </div>
+        ) : p.id === "portal_sso" && current?.secretHints.signingSecret ? (
+          <p className="text-xs font-medium text-muted-foreground">
+            Signing secret saved ({current.secretHints.signingSecret}). It cannot be shown again; rotate it to make a new one.
+          </p>
+        ) : null}
+
         {showForm ? (
           <form
             className="space-y-4"
@@ -465,6 +510,11 @@ function ProviderSheet({
           {!p.multiple ? (
             <Button type="button" variant="outline" onClick={() => test(current)} disabled={busy}>
               Test connection
+            </Button>
+          ) : null}
+          {p.id === "portal_sso" ? (
+            <Button type="button" variant="outline" onClick={() => rotate(current)} disabled={busy}>
+              Rotate secret
             </Button>
           ) : null}
           <Button type="button" variant="destructive" onClick={() => disconnect(current)} disabled={busy}>

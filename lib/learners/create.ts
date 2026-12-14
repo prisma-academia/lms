@@ -3,6 +3,7 @@ import { audit } from "@/lib/auth/audit";
 import { DomainError } from "@/lib/api/errors";
 import { emitEvent } from "@/lib/integrations/events";
 import type { ActorType } from "@/lib/generated/prisma/enums";
+import { fallbackDisplayName, mergeExternalProfile, type ExternalProfileInput } from "@/lib/learners/profile-sync";
 
 /**
  * Creating a learner on an academy's behalf — the one path shared by the admin
@@ -21,6 +22,10 @@ export type LearnerInput = {
   otherName?: string | null;
   phone?: string | null;
   externalId?: string | null;
+  /** The academy's portal owns the account: read-only for the learner here. */
+  managedExternally?: boolean;
+  /** "About you" fields set by an outside system (Developer API / portal SSO). */
+  profile?: ExternalProfileInput;
 };
 
 export type ActingAs = {
@@ -50,6 +55,10 @@ export async function createLearner(tenantId: string, input: LearnerInput, by: A
       otherName: input.otherName ?? null,
       phone: input.phone ?? null,
       externalId: input.externalId ?? null,
+      managedExternally: input.managedExternally ?? false,
+      ...(input.profile
+        ? { profileJson: mergeExternalProfile({}, input.profile, fallbackDisplayName({ ...input, email })) as object }
+        : {}),
     },
   });
   await audit({

@@ -22,6 +22,11 @@ To build a course:
    create_lesson with contentType "QUIZ" and content {quizId}.
 5. create_course_thumbnail_upload → PUT the image → update_course {thumbnailKey}.
 6. check_course_readiness, fix every error, then publish_course.
+
+Reporting (analytics:read): get_analytics_overview, list_course_analytics / get_course_analytics,
+list_learner_analytics / get_learner_analytics. Period figures cover from–to (default the last 30 days); progress
+figures are current. Signing a learner in from another system: launch_learner_session (returns a one-time URL);
+sign_out_learner ends their sessions.
 Ids are opaque strings; never invent them. Errors come back as "<code>: <message>"; read and fix, don't retry blindly.`;
 
 const HTML_RULES = `## Lesson HTML

@@ -103,14 +103,16 @@ export async function revokeSession(token: string): Promise<void> {
   });
 }
 
+/** Ends every live session the user has. Returns how many were ended. */
 export async function revokeAllSessionsForUser(
   userType: SessionUserType,
   userId: string
-): Promise<void> {
-  await prisma.session.updateMany({
-    where: { userType, userId, revokedAt: null },
+): Promise<number> {
+  const res = await prisma.session.updateMany({
+    where: { userType, userId, revokedAt: null, expiresAt: { gt: new Date() } },
     data: { revokedAt: new Date() },
   });
+  return res.count;
 }
 
 /**

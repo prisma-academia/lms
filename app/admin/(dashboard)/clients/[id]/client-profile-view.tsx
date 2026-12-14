@@ -52,9 +52,12 @@ export function ClientProfileView({
   profile,
   avatarSrc,
   issued,
+  managedBy = null,
 }: {
   clientId: string;
   profile: ClientProfile;
+  /** The portal that owns this account (Client.managedExternally), if any. */
+  managedBy?: string | null;
   /** The staff-side address of the learner's photo, or null. */
   avatarSrc: string | null;
   issued: StaffIssuedCertificate[];
@@ -76,8 +79,9 @@ export function ClientProfileView({
       <Card>
         <h2 className="font-heading text-lg leading-tight">Profile</h2>
         <p className="mt-2 text-sm font-medium text-muted-foreground">
-          This learner hasn&rsquo;t added anything to their profile yet. Experience, education,
-          certifications, skills and languages appear here once they do.
+          {managedBy
+            ? `Nothing here yet. ${managedBy} keeps this learner’s profile up to date.`
+            : "This learner hasn’t added anything to their profile yet. Experience, education, certifications, skills and languages appear here once they do."}
         </p>
       </Card>
     );
@@ -87,7 +91,7 @@ export function ClientProfileView({
     <Card>
       <h2 className="font-heading text-lg leading-tight">Profile</h2>
       <p className="mt-1 text-sm font-medium text-muted-foreground">
-        Written by the learner. Only they can change it.
+        {managedBy ? `Kept up to date by ${managedBy}.` : "Written by the learner. Only they can change it."}
       </p>
 
       <div className="mt-4 flex flex-col gap-4">

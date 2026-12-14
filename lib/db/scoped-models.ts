@@ -96,6 +96,9 @@ export const STRICT_SCOPED: ReadonlySet<string> = new Set([
   "WebhookEvent",
   "WebhookDelivery",
   "LoginLinkToken",
+  // Portal SSO single-use guard; written inside the token's tenant context,
+  // pruned cross-tenant through rawPrisma.
+  "SsoTokenReplay",
   // Integrations hub. CalendarFeedToken is looked up by hash through rawPrisma
   // (the public .ics URL carries no session); SSO callbacks bind the tenant
   // from the host before touching SsoIdentity. Everything else is tenant-bound.

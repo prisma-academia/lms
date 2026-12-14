@@ -5,6 +5,7 @@ import { DomainError } from "@/lib/api/errors";
 import { revokeAllSessionsForUser } from "@/lib/auth/session";
 import { createLearner, type ActingAs } from "@/lib/learners/create";
 import { emitEvent } from "@/lib/integrations/events";
+import { fallbackDisplayName, mergeExternalProfile } from "@/lib/learners/profile-sync";
 import type { LearnerCreate, LearnerPatch } from "./schemas";
 
 type CreateInput = z.infer<typeof LearnerCreate>;
@@ -38,6 +39,19 @@ export async function updateLearner(tenantId: string, id: string, patch: PatchIn
     }
     data.externalId = patch.externalId;
   }
+  if (patch.managedExternally !== undefined && patch.managedExternally !== before.managedExternally) {
+    data.managedExternally = patch.managedExternally;
+    // An account the portal owns is never asked to pick a password here.
+    if (patch.managedExternally && before.mustChangePassword) data.mustChangePassword = false;
+  }
+  if (patch.profile !== undefined) {
+    const next = mergeExternalProfile(
+      before.profileJson,
+      patch.profile,
+      fallbackDisplayName({ firstName: before.firstName, lastName: before.lastName, email: before.email })
+    );
+    if (JSON.stringify(next) !== JSON.stringify(before.profileJson)) data.profileJson = next;
+  }
   if (Object.keys(data).length === 0) return { learner: before, changed: [] as string[] };
   const learner = await prisma.client.update({ where: { id }, data });
   const changed = Object.keys(data);
@@ -48,8 +62,9 @@ export async function updateLearner(tenantId: string, id: string, patch: PatchIn
     tenantId,
     targetType: "Client",
     targetId: id,
-    before: Object.fromEntries(changed.map((k) => [k, (before as Record<string, unknown>)[k] ?? null])),
-    after: Object.fromEntries(changed.map((k) => [k, data[k] ?? null])),
+    // The profile blob is noted as changed, not copied into the log.
+    before: Object.fromEntries(changed.map((k) => [k, k === "profileJson" ? "…" : ((before as Record<string, unknown>)[k] ?? null)])),
+    after: Object.fromEntries(changed.map((k) => [k, k === "profileJson" ? "updated" : (data[k] ?? null)])),
     ip: by.ip ?? null,
     userAgent: by.userAgent ?? null,
   });
@@ -88,7 +103,8 @@ export async function upsertByExternalId(
   tenantId: string,
   externalId: string,
   input: Omit<CreateInput, "externalId">,
-  by: ActingAs
+  by: ActingAs,
+  opts: { create?: boolean } = {}
 ): Promise<{ learner: Awaited<ReturnType<typeof findLearner>>; created: boolean }> {
   const byExternal = await prisma.client.findFirst({ where: { tenantId, externalId } });
   if (byExternal) {
@@ -104,6 +120,7 @@ export async function upsertByExternalId(
     const { learner } = await updateLearner(tenantId, byEmail.id, { ...input, externalId }, by);
     return { learner, created: false };
   }
+  if (opts.create === false) throw new DomainError(404, "not_found", "No learner has that externalId or email, and creating one is switched off.");
   const learner = await createLearner(tenantId, { ...input, externalId }, by);
   return { learner, created: true };
 }

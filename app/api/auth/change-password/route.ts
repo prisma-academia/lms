@@ -22,6 +22,7 @@ import { handleError, DomainError } from "@/lib/api/errors";
 import { requireCsrf } from "@/lib/api/csrf-guard";
 import { enterContext } from "@/lib/db/tenant-context";
 import { clientProfileIncomplete } from "@/lib/auth/client-profile";
+import { managedAccountError } from "@/lib/auth/managed-account";
 
 const Body = z.object({
   currentPassword: z.string().min(1),
@@ -161,6 +162,8 @@ export async function POST(request: Request) {
 
     if (session.userType === "CLIENT") {
       const user = await prisma.client.findUnique({ where: { id: session.userId } });
+      // Before the password check: a portal-owned account often has none at all.
+      if (user?.managedExternally) throw managedAccountError();
       if (!user || !user.passwordHash) throw new DomainError(401, "unauthorized", "User not found.");
       if (!(await verifyPassword(user.passwordHash, currentPassword))) {
         throw new DomainError(401, "invalid_credentials", "Current password incorrect.");

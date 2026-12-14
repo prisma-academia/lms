@@ -50,6 +50,8 @@ export type ProfileEditorContext = {
   profile: ClientProfile;
   account: ProfileAccount;
   uploadsEnabled: boolean;
+  /** The academy's portal owns this account: everything is shown, nothing is editable. */
+  readOnly: boolean;
   open: OpenTarget | null;
   /**
    * Open a form. Refused — and the open form says why — while another form has
@@ -131,6 +133,7 @@ export function SectionCard({
   action?: ReactNode;
   children: ReactNode;
 }) {
+  const { readOnly } = useProfileEditor();
   return (
     <section
       id={section}
@@ -152,18 +155,23 @@ export function SectionCard({
             <p className="mt-1 max-w-prose text-sm font-medium text-muted-foreground">{description}</p>
           ) : null}
         </div>
-        {action ? <div className="shrink-0">{action}</div> : null}
+        {action && !readOnly ? <div className="shrink-0">{action}</div> : null}
       </div>
       <div className="mt-4">{children}</div>
     </section>
   );
 }
 
-/** What an empty section says: what belongs here, and why it is worth adding. */
+/**
+ * What an empty section says: what belongs here, and why it is worth adding.
+ * On a read-only profile (the account is managed by the academy's portal)
+ * there is nothing to add here, so it only says the section is empty.
+ */
 export function EmptyNote({ children }: { children: ReactNode }) {
+  const { readOnly } = useProfileEditor();
   return (
     <p className="rounded-[10px] border-2 border-dashed border-border px-3.5 py-3 text-sm font-medium text-muted-foreground">
-      {children}
+      {readOnly ? "Nothing here yet." : children}
     </p>
   );
 }
@@ -643,8 +651,9 @@ export function EntryActions({
   onEdit: () => void;
   onRemove: () => Promise<void>;
 }) {
-  const { saving, guard } = useProfileEditor();
+  const { saving, guard, readOnly } = useProfileEditor();
   const [confirming, setConfirming] = useState(false);
+  if (readOnly) return null;
 
   if (confirming) {
     return (

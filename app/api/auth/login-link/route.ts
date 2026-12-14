@@ -35,11 +35,13 @@ export async function GET(request: Request) {
       const client = await prisma.client.findFirst({ where: { id: result.clientId, tenantId: tenant.id } });
       if (!client || client.status !== "ACTIVE") return toLogin("unavailable");
       await prisma.client.update({ where: { id: client.id }, data: { lastLoginAt: new Date(), failedLoginAttempts: 0, lockedUntil: null } });
+      // A learner the portal owns never picks a password here.
+      const forceChange = client.mustChangePassword && !client.managedExternally;
       await createSession({
         userId: client.id,
         userType: "CLIENT",
         tenantId: tenant.id,
-        scope: client.mustChangePassword ? "MUST_CHANGE_PASSWORD" : "FULL",
+        scope: forceChange ? "MUST_CHANGE_PASSWORD" : "FULL",
         ip,
         userAgent: request.headers.get("user-agent"),
       });
@@ -53,7 +55,7 @@ export async function GET(request: Request) {
         ip,
         userAgent: request.headers.get("user-agent"),
       });
-      const next = client.mustChangePassword ? "/auth/change-password" : (result.redirectPath ?? "/dashboard");
+      const next = forceChange ? "/auth/change-password" : (result.redirectPath ?? "/dashboard");
       return NextResponse.redirect(`${origin}${next}`, 303);
     });
   } catch (err) {

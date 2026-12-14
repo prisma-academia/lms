@@ -235,3 +235,89 @@ def verify_prisma_signature(raw_body: bytes, header: str, secret: str, tolerance
 #     event = request.get_json()  # {"id", "type", "createdAt", "tenantId", "data"}
 #     return "", 200`,
 };
+
+/**
+ * Portal single sign-on: building the signed token on the academy's portal.
+ * HS256 by hand (no JWT library needed), matching lib/auth/sso-token.ts.
+ * `origin` is this academy's address, e.g. https://westfield.prismalms.com.
+ */
+export function ssoTokenSample(lang: "node" | "php" | "python", origin: string): string {
+  if (lang === "php") {
+    return `<?php
+function b64url(string $s): string { return rtrim(strtr(base64_encode($s), "+/", "-_"), "="); }
+
+// $secret: the signing secret from Integrations → Your portal. Keep it on your server.
+function prisma_sso_url(array $learner, string $secret, string $redirect = "/dashboard"): string {
+    $now = time();
+    $header = b64url(json_encode(["alg" => "HS256", "typ" => "JWT"]));
+    $payload = b64url(json_encode([
+        "aud" => "${origin}",
+        "sub" => (string) $learner["id"],      // your id for the learner (their externalId here)
+        "email" => $learner["email"],          // needed the first time, to create the account
+        "first_name" => $learner["first_name"],
+        "last_name" => $learner["last_name"],
+        "iat" => $now,
+        "exp" => $now + 60,                    // at most 5 minutes after iat
+        "jti" => bin2hex(random_bytes(16)),    // each token works once
+        "redirect" => $redirect,               // a path, or the return_to URL you were given
+        // "courses" => ["intro-to-sql"], "groups" => ["Year 10"],
+    ]));
+    $sig = b64url(hash_hmac("sha256", "$header.$payload", $secret, true));
+    return "${origin}/api/sso/token?token=$header.$payload.$sig";
+}
+
+header("Location: " . prisma_sso_url($user, getenv("PRISMA_SSO_SECRET"), $_GET["return_to"] ?? "/dashboard"), true, 303);`;
+  }
+  if (lang === "python") {
+    return `import base64, hashlib, hmac, json, os, time, uuid
+
+def b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+# secret: the signing secret from Integrations → Your portal. Keep it on your server.
+def prisma_sso_url(learner: dict, secret: str, redirect: str = "/dashboard") -> str:
+    now = int(time.time())
+    header = b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    payload = b64url(json.dumps({
+        "aud": "${origin}",
+        "sub": str(learner["id"]),      # your id for the learner (their externalId here)
+        "email": learner["email"],      # needed the first time, to create the account
+        "first_name": learner["first_name"],
+        "last_name": learner["last_name"],
+        "iat": now,
+        "exp": now + 60,                # at most 5 minutes after iat
+        "jti": uuid.uuid4().hex,        # each token works once
+        "redirect": redirect,           # a path, or the return_to URL you were given
+        # "courses": ["intro-to-sql"], "groups": ["Year 10"],
+    }).encode())
+    sig = b64url(hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest())
+    return f"${origin}/api/sso/token?token={header}.{payload}.{sig}"
+
+# Flask: return redirect(prisma_sso_url(user, os.environ["PRISMA_SSO_SECRET"], request.args.get("return_to", "/dashboard")), 303)`;
+  }
+  return `import crypto from "node:crypto";
+
+const b64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+// secret: the signing secret from Integrations → Your portal. Keep it on your server.
+export function prismaSsoUrl(learner, secret, redirect = "/dashboard") {
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64url({ alg: "HS256", typ: "JWT" });
+  const payload = b64url({
+    aud: "${origin}",
+    sub: String(learner.id),     // your id for the learner (their externalId here)
+    email: learner.email,        // needed the first time, to create the account
+    first_name: learner.firstName,
+    last_name: learner.lastName,
+    iat: now,
+    exp: now + 60,               // at most 5 minutes after iat
+    jti: crypto.randomUUID(),    // each token works once
+    redirect,                    // a path, or the return_to URL you were given
+    // courses: ["intro-to-sql"], groups: ["Year 10"],
+  });
+  const sig = crypto.createHmac("sha256", secret).update(\`\${header}.\${payload}\`).digest("base64url");
+  return \`${origin}/api/sso/token?token=\${header}.\${payload}.\${sig}\`;
+}
+
+// Express: res.redirect(303, prismaSsoUrl(req.user, process.env.PRISMA_SSO_SECRET, req.query.return_to));`;
+}

@@ -20,6 +20,7 @@ export function learner(c: {
   phone: string | null;
   status: "ACTIVE" | "SUSPENDED";
   externalId: string | null;
+  managedExternally: boolean;
   createdAt: Date;
   lastLoginAt: Date | null;
 }): Out<typeof S.Learner> {
@@ -32,6 +33,7 @@ export function learner(c: {
     phone: c.phone,
     status: c.status,
     externalId: c.externalId,
+    managedExternally: c.managedExternally,
     createdAt: dd(c.createdAt),
     lastLoginAt: d(c.lastLoginAt),
   };

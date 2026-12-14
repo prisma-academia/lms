@@ -12,6 +12,8 @@ export type ClientRow = {
   lastName: string | null;
   phone: string | null;
   status: string;
+  /** The academy's own portal owns the account (read-only for the learner). */
+  managedExternally: boolean;
   /** ISO string, kept for sorting. */
   lastLoginAt: string | null;
   /** The same moment as people read it, formatted on the server. */
@@ -40,7 +42,12 @@ const columns: ColumnDef<ClientRow>[] = [
   {
     accessorKey: "status",
     header: "Status",
-    cell: (info) => <StatusCell status={info.getValue() as string} />,
+    cell: (info) => (
+      <span className="flex flex-wrap items-center gap-1.5">
+        <StatusCell status={info.getValue() as string} />
+        {info.row.original.managedExternally ? <Badge>Portal</Badge> : null}
+      </span>
+    ),
   },
   {
     accessorKey: "lastLoginAt",

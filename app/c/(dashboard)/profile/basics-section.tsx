@@ -188,7 +188,7 @@ function BasicsForm() {
 }
 
 export function BasicsSection() {
-  const { profile, account, open, requestOpen } = useProfileEditor();
+  const { profile, account, open, requestOpen, readOnly } = useProfileEditor();
   const editing = isOpen(open, "basics");
   const links = PROFILE_LINKS.filter((key) => profile.links[key]);
   const legalName = [account.firstName, account.lastName].filter(Boolean).join(" ");
@@ -224,8 +224,9 @@ export function BasicsSection() {
             </p>
           ) : (
             <p className="max-w-prose text-sm font-medium text-muted-foreground">
-              No bio yet. A few sentences about your background help your instructors pitch
-              feedback at the right level.
+              {readOnly
+                ? "No bio yet."
+                : "No bio yet. A few sentences about your background help your instructors pitch feedback at the right level."}
             </p>
           )}
 

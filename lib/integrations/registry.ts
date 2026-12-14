@@ -21,6 +21,8 @@ export type ProviderField = {
   placeholder?: string;
   hint?: string;
   options?: { value: string; label: string }[];
+  /** Toggles only: on in a new connection's form. */
+  defaultOn?: boolean;
 };
 
 export type ProviderInfo = {
@@ -45,13 +47,13 @@ export type SsoProvider = (typeof SSO_PROVIDERS)[number];
 export const MEETING_PROVIDERS = ["zoom", "google_calendar"] as const;
 export type MeetingProvider = (typeof MEETING_PROVIDERS)[number];
 
-export type ProviderId = AlertProvider | SsoProvider | MeetingProvider | "automation" | "ics";
+export type ProviderId = AlertProvider | SsoProvider | MeetingProvider | "portal_sso" | "automation" | "ics";
 
 export const CATEGORY_LABELS: Record<IntegrationCategory, { title: string; blurb: string }> = {
   alerts: { title: "Team alerts", blurb: "Post a short message to your team's chat when something happens in the academy." },
   automation: { title: "Automation", blurb: "Connect the academy to thousands of other apps without writing code." },
   calendar: { title: "Calendar & meetings", blurb: "Put sessions and exams in people's calendars, and give live sessions a meeting link automatically." },
-  sso: { title: "Single sign-on", blurb: "Let learners and staff sign in with the accounts your organisation already uses." },
+  sso: { title: "Single sign-on", blurb: "Let learners and staff sign in with the accounts your organisation already uses, or straight from your own portal." },
 };
 
 const ALERT_FIELDS = (placeholder: string, hint: string): ProviderField[] => [
@@ -80,6 +82,29 @@ const SSO_COMMON: ProviderField[] = [
 ];
 
 export const PROVIDERS: ProviderInfo[] = [
+  {
+    id: "portal_sso",
+    name: "Your portal (signed token)",
+    category: "sso",
+    kind: "connection",
+    description: "Learners sign in to your own system (school portal, HR, CRM) and land in the academy already signed in. Your system owns their account.",
+    steps: [
+      "Connect, then copy the signing secret shown once. Store it on your server only.",
+      "To sign a learner in, your server builds a token signed with HMAC-SHA256 (HS256): aud = this academy's address, sub = your id for the learner, email, jti (unique), iat and exp (at most 5 minutes later). Optional: first_name, last_name, phone, profile, redirect, courses, groups.",
+      "Send the learner's browser to {redirectUri}?token=… (or POST a form field named token). The Developers page has code samples.",
+      "Optional: a login URL makes the academy send signed-out learners to your portal (with ?return_to=…), and a logout URL is where they land after signing out.",
+    ],
+    fields: [
+      { key: "name", label: "Portal name", type: "text", required: true, placeholder: "Westfield Student Portal", hint: "Learners see it: “Continue with …”, “Your account is managed by …”." },
+      { key: "loginUrl", label: "Login URL", type: "url", placeholder: "https://portal.example.edu/lms-login", hint: "Signed-out learners are sent here with ?return_to=<academy URL>. Leave empty to keep the academy's own sign-in." },
+      { key: "logoutUrl", label: "Logout URL", type: "url", placeholder: "https://portal.example.edu/logout", hint: "Where learners land after signing out of the academy." },
+      { key: "accountUrl", label: "Manage-account URL", type: "url", placeholder: "https://portal.example.edu/account", hint: "Linked from the learner's profile when your portal owns their account." },
+      { key: "autoRedirect", label: "Send signed-out learners straight to the login URL", type: "toggle", hint: "Off: the sign-in page shows a “Continue with …” button above the usual form. Staff sign-in is never affected; learners can still reach the form at /auth/login?local=1." },
+      { key: "jit", label: "Create learner accounts on first sign-in", type: "toggle", hint: "Off: the token must name a learner who already exists (by your id, or by email)." },
+      { key: "allowEnrol", label: "Let the token enrol learners on courses and add them to groups", type: "toggle", hint: "Uses the token's courses (ids or slugs of published courses) and groups (ids, your ids or exact names) claims. Unknown ones are skipped." },
+      { key: "markManaged", label: "Your portal owns these accounts (read-only in the academy)", type: "toggle", defaultOn: true, hint: "Learners signed in this way cannot change their name, email, phone, profile or password here. Change them in your portal; the next sign-in or API call updates the academy." },
+    ],
+  },
   {
     id: "slack",
     name: "Slack",

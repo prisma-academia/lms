@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assertAccountEditable } from "@/lib/auth/managed-account";
 import { requireClientActor } from "@/lib/auth/guards";
 import { ok } from "@/lib/api/respond";
 import { handleError, DomainError } from "@/lib/api/errors";
@@ -39,6 +40,9 @@ export async function POST(request: Request) {
     await requireCsrf(request);
     const actor = await requireClientActor();
     const { kind, contentType, contentLength } = Body.parse(await request.json());
+    // Profile photos and proof documents are part of the profile, which is
+    // read-only when the academy's portal owns the account. Submissions are not.
+    if (kind !== "submission") await assertAccountEditable(actor.clientId);
     const messages = KINDS[kind];
 
     if (!s3Configured()) {

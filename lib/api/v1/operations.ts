@@ -16,6 +16,7 @@ import { FolderCreateInput, ItemPatchInput, TrackCreateInput, UploadCompleteInpu
 import { ImportMediaFromUrlInput } from "@/lib/media/ingest";
 import { ROUTE_MODULES } from "./route-modules";
 import { ADMIN_NAMED_SCHEMAS, ADMIN_OPERATIONS } from "./operations-admin";
+import { ANALYTICS_NAMED_SCHEMAS, ANALYTICS_OPERATIONS } from "./operations-analytics";
 
 /**
  * The one list of Developer API operations. It feeds:
@@ -64,6 +65,8 @@ const CORE_OPERATIONS: Operation[] = [
   { name: "suspend_learner", method: "post", path: "/learners/{id}/suspend", tag: "Learners", summary: "Suspend a learner", scope: "learners:write", response: S.Learner, description: "Blocks sign-in and ends every session.", destructive: true },
   { name: "reactivate_learner", method: "post", path: "/learners/{id}/reactivate", tag: "Learners", summary: "Reactivate a learner", scope: "learners:write", response: S.Learner },
   { name: "create_learner_login_link", method: "post", path: "/learners/{id}/login-link", tag: "Learners", summary: "Mint a one-time sign-in link", scope: "learners:write", body: S.LoginLinkCreate, response: S.LoginLink, status: 201, description: "Redirect the learner's browser to `url` within its lifetime. Single use." },
+  { name: "sign_out_learner", method: "post", path: "/learners/{id}/sign-out", tag: "Single sign-on", summary: "Sign a learner out everywhere", scope: "learners:write", response: S.SignOutResult, description: "Ends every academy session the learner has, e.g. when they log out of your portal. They can sign in again afterwards." },
+  { name: "launch_learner_session", method: "post", path: "/sso/launch", tag: "Single sign-on", summary: "Create or update a learner, enrol them, and get a one-time sign-in URL", scope: "learners:write", body: S.SsoLaunch, response: S.SsoLaunchResult, status: 201, readOnly: false, description: "One call for portal sign-in: upserts the learner by externalId (an existing learner with the same email and no externalId is linked), enrols them on courseIds (needs enrollments:write), adds them to groupIds (needs groups:write), and returns a single-use URL. Redirect the browser to it. managedExternally defaults to true: the account becomes read-only for the learner in the academy." },
 
   { name: "list_groups", method: "get", path: "/groups", tag: "Groups", summary: "List groups", scope: "groups:read", query: S.GroupListQuery, response: S.Group, list: true },
   { name: "create_group", method: "post", path: "/groups", tag: "Groups", summary: "Create a group", scope: "groups:write", body: S.GroupCreate, response: S.Group, status: 201 },
@@ -166,15 +169,17 @@ const CORE_OPERATIONS: Operation[] = [
   { name: "delete_webhook", method: "delete", path: "/webhooks/{id}", tag: "Webhooks", summary: "Unsubscribe", scope: "webhooks:manage", response: Deleted },
 ];
 
-export const OPERATIONS: Operation[] = [...CORE_OPERATIONS, ...ADMIN_OPERATIONS];
+export const OPERATIONS: Operation[] = [...CORE_OPERATIONS, ...ADMIN_OPERATIONS, ...ANALYTICS_OPERATIONS];
 
 /** Named schemas → OpenAPI components.schemas. */
 export const NAMED_SCHEMAS: Array<[string, z.ZodType]> = [
   ...ADMIN_NAMED_SCHEMAS,
+  ...ANALYTICS_NAMED_SCHEMAS,
   ["Me", S.Me],
   ["Learner", S.Learner],
   ["BulkResult", S.BulkResult],
   ["LoginLink", S.LoginLink],
+  ["SsoLaunchResult", S.SsoLaunchResult],
   ["Group", S.Group],
   ["Course", S.Course],
   ["CourseOutline", S.CourseOutline],

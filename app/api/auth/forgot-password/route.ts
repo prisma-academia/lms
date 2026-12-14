@@ -150,7 +150,9 @@ export async function POST(request: Request) {
       const client = await prisma.client.findUnique({
         where: { tenantId_email: { tenantId: tenant.id, email: body.email.toLowerCase() } },
       });
-      if (client && client.status === "ACTIVE") {
+      // Same answer either way; a learner the academy's portal owns resets
+      // their password there, so no email goes out for them.
+      if (client && client.status === "ACTIVE" && !client.managedExternally) {
         await queuePasswordReset({
           userType: "CLIENT",
           userId: client.id,

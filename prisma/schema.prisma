@@ -1920,6 +1920,10 @@ model Client {
   /// The id an outside system (school portal, HR / CRM) knows this learner by.
   /// Set through the Developer API; unique per academy so upserts are idempotent.
   externalId           String?
+  /// The academy's own portal owns this account (lib/integrations/portal-sso.ts).
+  /// Name, email, phone, profile and password are read-only in the LMS and
+  /// change only through portal SSO claims or the Developer API.
+  managedExternally    Boolean                  @default(false)
 
   @@unique([tenantId, email])
   @@unique([tenantId, externalId])
@@ -2434,6 +2438,22 @@ model LoginLinkToken {
   consumedAt   DateTime?
   consumedIp   String?
   createdAt    DateTime  @default(now())
+
+  @@index([tenantId])
+  @@index([expiresAt])
+}
+
+/// A portal SSO token's `jti`, recorded when the token is redeemed so it can
+/// never sign anyone in twice. Kept until the token itself would have expired
+/// (plus a margin), then pruned by `prune-api-logs`.
+model SsoTokenReplay {
+  id            String   @id @default(cuid())
+  tenantId      String
+  integrationId String
+  /// sha256 of "<integrationId>:<jti>".
+  jtiHash       String   @unique
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
 
   @@index([tenantId])
   @@index([expiresAt])

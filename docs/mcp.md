@@ -59,6 +59,18 @@ A tool call is then **replayed through the REST handler** (`lib/mcp/server.ts`).
 5. Set the thumbnail: `create_course_thumbnail_upload` → PUT the image → `update_course {thumbnailKey}`.
 6. Publish: `check_course_readiness` → `publish_course`. Publishing is refused with `not_ready` while readiness reports errors, unless `force` is set.
 
+## Analytics
+
+A key with `analytics:read` (the *Read-only* preset includes it) sees five read-only tools for learner, course and cohort performance:
+
+- `get_analytics_overview`: learners, enrolments, completion, quiz and exam results, certificates and a weekly series.
+- `list_course_analytics` and `get_course_analytics`: per-course figures, then one course's lesson funnel (opened, completed, drop-off, video watch %), quiz results and at-risk count.
+- `list_learner_analytics` and `get_learner_analytics`: per-learner figures and risk, then one learner across courses, quizzes, exams and assignments.
+
+Every tool takes `from` / `to` (ISO date or date-time; default the last 30 days, at most 366) and `group_id` for a cohort, except `get_learner_analytics`. Figures named `…InPeriod`, plus `newEnrollments`, `activeLearners` and `weekly`, count only events in the period; the rest are snapshots of the state now. A learner is **at risk** when an unfinished enrolment on a published course is `inactive` (no lesson progress or quiz attempts for `inactive_days`, default 14), `not_started` (enrolled over 7 days, no lesson opened) or `failing_quizzes` (2+ failed attempts at one quiz, no pass). Suspended learners never are. The only time measure is video watch time; general time on page is not tracked.
+
+The lists are sorted by computed figures, so `meta.nextCursor` is an opaque offset: pass it back with the same filters and sort. Everything is computed on request from grouped queries (`lib/analytics/load.ts` → the pure `lib/analytics/metrics.ts`). `npm run verify:analytics` checks the rules on synthetic data; add `-- --db` to also check them against a throwaway academy.
+
 ## Adding an operation
 
 1. Add a route file under `app/api/v1/**` that uses `apiRoute({ scope }, handler)`. Put the business logic in a `lib/**` service.

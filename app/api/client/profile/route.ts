@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/client";
 import { requireClientActor } from "@/lib/auth/guards";
+import { assertAccountEditable } from "@/lib/auth/managed-account";
 import { audit, requestMeta } from "@/lib/auth/audit";
 import { ok } from "@/lib/api/respond";
 import { handleError, DomainError } from "@/lib/api/errors";
@@ -26,6 +27,8 @@ export async function PATCH(request: Request) {
   try {
     await requireCsrf(request);
     const actor = await requireClientActor();
+    // Read-only when the academy's portal owns the account.
+    await assertAccountEditable(actor.clientId);
     const meta = requestMeta(request);
     const owner = { tenantId: actor.tenantId, clientId: actor.clientId };
 

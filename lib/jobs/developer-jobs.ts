@@ -13,13 +13,14 @@ import { rawPrisma } from "@/lib/db/raw-client";
  */
 export async function pruneDeveloperData(now = new Date()): Promise<Record<string, number>> {
   const days = (n: number) => new Date(now.getTime() - n * 86_400_000);
-  const [logs, minutes, daysRows, idem, links, events] = await Promise.all([
+  const [logs, minutes, daysRows, idem, links, events, ssoReplays] = await Promise.all([
     rawPrisma.apiRequestLog.deleteMany({ where: { createdAt: { lt: days(30) } } }),
     rawPrisma.apiUsage.deleteMany({ where: { period: "MINUTE", bucket: { lt: days(2) } } }),
     rawPrisma.apiUsage.deleteMany({ where: { period: "DAY", bucket: { lt: days(400) } } }),
     rawPrisma.apiIdempotency.deleteMany({ where: { expiresAt: { lt: now } } }),
     rawPrisma.loginLinkToken.deleteMany({ where: { OR: [{ consumedAt: { lt: days(1) } }, { expiresAt: { lt: days(1) } }] } }),
     rawPrisma.webhookEvent.deleteMany({ where: { createdAt: { lt: days(30) } } }),
+    rawPrisma.ssoTokenReplay.deleteMany({ where: { expiresAt: { lt: now } } }),
   ]);
   return {
     requestLogs: logs.count,
@@ -28,5 +29,6 @@ export async function pruneDeveloperData(now = new Date()): Promise<Record<strin
     idempotency: idem.count,
     loginLinks: links.count,
     webhookEvents: events.count,
+    ssoTokenReplays: ssoReplays.count,
   };
 }
