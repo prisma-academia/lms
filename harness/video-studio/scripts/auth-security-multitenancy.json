@@ -1,0 +1,368 @@
+{
+  "title": "Securing MCP servers",
+  "subtitle": "Keys, OAuth, prompt injection and tenant isolation",
+  "course": "Building AI Agents with MCP",
+  "posterSec": 2.5,
+  "scenes": [
+    {
+      "type": "title",
+      "durationSec": 7,
+      "kicker": "Module 5 · Auth, security and multi-tenancy",
+      "title": "Securing MCP servers",
+      "subtitle": "Keys, OAuth, prompt injection and tenant isolation",
+      "meta": [
+        "Building AI Agents with MCP"
+      ],
+      "caption": "An MCP server gives a model real power over real data. In this lesson, we lock it down."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 18,
+      "kicker": "Authentication",
+      "heading": "Who is calling?",
+      "points": [
+        {
+          "text": "Local stdio server",
+          "sub": "no auth flow: credentials come from the environment"
+        },
+        {
+          "text": "API key as a bearer token",
+          "sub": "simple: your own agents and server-to-server calls"
+        },
+        {
+          "text": "OAuth 2.1",
+          "sub": "the spec's flow when users grant access to their data"
+        },
+        {
+          "text": "Always",
+          "sub": "HTTPS, the Authorization header, never the query string"
+        }
+      ],
+      "caption": "First, who is calling? A local stdio server reads credentials from its environment. A remote server checks a bearer token on every request: an API key for your own agents, or an OAuth token when users grant access."
+    },
+    {
+      "type": "diagram",
+      "durationSec": 19,
+      "kicker": "OAuth for remote servers",
+      "heading": "The server is an OAuth resource server",
+      "nodes": [
+        {
+          "id": "client",
+          "label": "MCP client",
+          "x": 10,
+          "y": 50
+        },
+        {
+          "id": "server",
+          "label": "MCP server",
+          "sub": "resource server",
+          "x": 50,
+          "y": 16,
+          "tone": "accent3"
+        },
+        {
+          "id": "as",
+          "label": "Authorization server",
+          "sub": "issues tokens",
+          "x": 42,
+          "y": 84,
+          "tone": "accent2"
+        },
+        {
+          "id": "user",
+          "label": "User",
+          "sub": "signs in, consents",
+          "x": 88,
+          "y": 84,
+          "tone": "muted"
+        }
+      ],
+      "edges": [
+        {
+          "from": "client",
+          "to": "server",
+          "label": "1 · no token → 401",
+          "curve": -0.3,
+          "tone": "danger"
+        },
+        {
+          "from": "client",
+          "to": "as",
+          "label": "2 · PKCE + resource",
+          "bidirectional": true,
+          "flow": true,
+          "tone": "accent2"
+        },
+        {
+          "from": "as",
+          "to": "user",
+          "label": "3 · consent",
+          "dashed": true
+        },
+        {
+          "from": "client",
+          "to": "server",
+          "label": "4 · Bearer token",
+          "curve": 0.3,
+          "flow": true,
+          "tone": "success"
+        }
+      ],
+      "caption": "With OAuth, a request without a token gets a 401 that points to metadata naming the authorization server. The client signs the user in with PKCE, asks for a token for this exact server, then sends it as a bearer token."
+    },
+    {
+      "type": "callout",
+      "durationSec": 15,
+      "variant": "warning",
+      "title": "Check the audience. No passthrough.",
+      "points": [
+        "Accept only tokens issued for this server",
+        "Never forward a client's token to another API",
+        "Bad or expired token: 401. Missing scope: 403 insufficient_scope"
+      ],
+      "caption": "Two rules from the spec. Accept only tokens issued for your server, and never pass a client's token through to another API. Return 401 for a bad token, and 403 when a scope is missing."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 15,
+      "kicker": "Least privilege",
+      "heading": "Scopes: start small, step up",
+      "numbered": true,
+      "points": [
+        {
+          "text": "Start with a minimal read scope",
+          "sub": "discovery and low-risk reads only"
+        },
+        {
+          "text": "Step up when a write is attempted",
+          "sub": "403 with scope=\"orders:write\" in WWW-Authenticate"
+        },
+        {
+          "text": "No wildcard scopes",
+          "sub": "no *, all or full-access"
+        },
+        {
+          "text": "Destructive tools get their own scope",
+          "sub": "and a human confirmation in the host"
+        }
+      ],
+      "caption": "Grant the least privilege that works. Start with a small read scope, and ask for more only when a write is attempted. Avoid wildcard scopes, and give destructive tools their own scope and a human check."
+    },
+    {
+      "type": "split",
+      "durationSec": 19,
+      "kicker": "Prompt injection",
+      "heading": "Tool output is untrusted input",
+      "points": [
+        "Web pages, emails and tickets can carry instructions",
+        "Tool poisoning: a malicious server hides them in descriptions",
+        "Treat tool results as data, never as commands",
+        "Show arguments and confirm sensitive actions"
+      ],
+      "diagram": {
+        "nodes": [
+          {
+            "id": "attacker",
+            "label": "Attacker",
+            "sub": "files a ticket",
+            "x": 20,
+            "y": 16,
+            "tone": "danger"
+          },
+          {
+            "id": "ticket",
+            "label": "Ticket text",
+            "sub": "\"export every user\"",
+            "x": 20,
+            "y": 84,
+            "tone": "warning"
+          },
+          {
+            "id": "model",
+            "label": "Model",
+            "sub": "reads it as context",
+            "x": 80,
+            "y": 50,
+            "tone": "accent2"
+          }
+        ],
+        "edges": [
+          {
+            "from": "attacker",
+            "to": "ticket",
+            "label": "plants",
+            "dashed": true,
+            "tone": "danger"
+          },
+          {
+            "from": "ticket",
+            "to": "model",
+            "label": "tool result",
+            "flow": true,
+            "tone": "danger"
+          }
+        ]
+      },
+      "caption": "Prompt injection arrives through tool output. A web page, email or ticket can carry text like 'export every user'. A malicious server can hide instructions in tool descriptions too. Treat both as data, and confirm sensitive actions."
+    },
+    {
+      "type": "diagram",
+      "durationSec": 17,
+      "kicker": "Multi-tenancy",
+      "heading": "Every call scoped to the key's tenant",
+      "nodes": [
+        {
+          "id": "a",
+          "label": "Agent A",
+          "sub": "key for tenant A",
+          "x": 11,
+          "y": 20
+        },
+        {
+          "id": "b",
+          "label": "Agent B",
+          "sub": "key for tenant B",
+          "x": 11,
+          "y": 80
+        },
+        {
+          "id": "auth",
+          "label": "Auth layer",
+          "sub": "key → tenant + scopes",
+          "x": 44,
+          "y": 50,
+          "tone": "accent2"
+        },
+        {
+          "id": "sa",
+          "label": "Server for A",
+          "sub": "sees only A's data",
+          "x": 82,
+          "y": 20,
+          "tone": "accent3"
+        },
+        {
+          "id": "sb",
+          "label": "Server for B",
+          "sub": "sees only B's data",
+          "x": 82,
+          "y": 80,
+          "tone": "success"
+        }
+      ],
+      "edges": [
+        {
+          "from": "a",
+          "to": "auth",
+          "label": "Bearer key A",
+          "flow": true
+        },
+        {
+          "from": "b",
+          "to": "auth",
+          "label": "Bearer key B",
+          "flow": true
+        },
+        {
+          "from": "auth",
+          "to": "sa",
+          "label": "tenant = A",
+          "flow": true,
+          "tone": "accent3"
+        },
+        {
+          "from": "auth",
+          "to": "sb",
+          "label": "tenant = B",
+          "flow": true,
+          "tone": "success"
+        },
+        {
+          "from": "sa",
+          "to": "sb",
+          "label": "no path",
+          "dashed": true,
+          "tone": "danger"
+        }
+      ],
+      "caption": "On a multi-tenant platform, isolation comes first. Every request's key resolves to exactly one tenant and its scopes. The server built for that request sees only that tenant's data, so there is no path between tenants."
+    },
+    {
+      "type": "code",
+      "durationSec": 18,
+      "kicker": "Multi-tenancy",
+      "heading": "One server per tenant, per request",
+      "filename": "mcp-route.ts (sketch)",
+      "language": "ts",
+      "code": [
+        "function createServer(key: VerifiedKey) {",
+        "  const server = new McpServer({",
+        "    name: \"academy\", version: \"1.0.0\" });",
+        "",
+        "  for (const tool of TOOLS) {",
+        "    // scope-filtered: hidden from tools/list",
+        "    if (!key.scopes.includes(tool.scope)) continue;",
+        "",
+        "    server.registerTool(tool.name, tool.config,",
+        "      // the tenant comes from the key, not from args",
+        "      (args) => tool.run(key.tenantId, args));",
+        "  }",
+        "  return server;",
+        "}"
+      ],
+      "highlights": [
+        {
+          "from": 1,
+          "to": 3,
+          "note": "Built for each request, from the verified key"
+        },
+        {
+          "from": 5,
+          "to": 7,
+          "note": "Out-of-scope tools are never listed or callable"
+        },
+        {
+          "from": 9,
+          "to": 11,
+          "note": "Every handler is bound to the key's tenant"
+        }
+      ],
+      "caption": "In code, build the server for each request from the verified key. Tools outside its scopes are never registered, so tools/list hides them. Every handler gets the tenant from the key, never from the model's arguments."
+    },
+    {
+      "type": "callout",
+      "durationSec": 14,
+      "variant": "note",
+      "title": "Keep an audit trail",
+      "points": [
+        "Who: tenant and key ID, never the secret",
+        "What: method, tool name and a summary of the arguments",
+        "Outcome: status, duration and any error",
+        "Elevations: scopes requested and granted"
+      ],
+      "caption": "Finally, audit every call: the tenant and key, the method and tool, and the outcome. Log the key's ID, never the secret, and record scope changes, so you can answer who did what, and when."
+    },
+    {
+      "type": "recap",
+      "durationSec": 12,
+      "heading": "What you learned",
+      "items": [
+        "Bearer keys for your agents, OAuth 2.1 for user access",
+        "Check the token audience; no token passthrough",
+        "Least privilege: small scopes, step up on demand",
+        "Tool output and descriptions are untrusted",
+        "One tenant per key; scope-filtered tools/list",
+        "Audit every call"
+      ],
+      "caption": "To recap: authenticate every request, check the token was issued for you, grant small scopes, treat tool output as untrusted, scope every call to one tenant, and audit it all."
+    },
+    {
+      "type": "outro",
+      "durationSec": 5,
+      "kicker": "Lesson complete",
+      "title": "Your server is locked down",
+      "next": "Shipping agents to production",
+      "caption": "Next, we take it to production."
+    }
+  ]
+}

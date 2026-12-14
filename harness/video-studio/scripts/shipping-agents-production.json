@@ -1,0 +1,434 @@
+{
+  "title": "Shipping agents to production",
+  "subtitle": "Scaling, limits, logs and evaluation",
+  "course": "Building AI Agents with MCP",
+  "posterSec": 2.5,
+  "scenes": [
+    {
+      "type": "title",
+      "durationSec": 7,
+      "kicker": "Module 6 · Shipping agents to production",
+      "title": "Shipping agents to production",
+      "subtitle": "Scaling, limits, logs and evaluation",
+      "meta": [
+        "Building AI Agents with MCP"
+      ],
+      "caption": "Your agent works on your laptop. This lesson is about keeping it working for real users, at scale."
+    },
+    {
+      "type": "diagram",
+      "durationSec": 17,
+      "kicker": "Scaling out",
+      "heading": "Stateless servers behind a load balancer",
+      "nodes": [
+        {
+          "id": "clients",
+          "label": "MCP clients",
+          "sub": "agents, IDEs",
+          "x": 9,
+          "y": 50,
+          "tone": "muted"
+        },
+        {
+          "id": "lb",
+          "label": "Load balancer",
+          "sub": "any replica will do",
+          "x": 39,
+          "y": 50
+        },
+        {
+          "id": "s1",
+          "label": "Server 1",
+          "x": 66,
+          "y": 16,
+          "tone": "accent3"
+        },
+        {
+          "id": "s2",
+          "label": "Server 2",
+          "x": 66,
+          "y": 50,
+          "tone": "accent3"
+        },
+        {
+          "id": "s3",
+          "label": "Server 3",
+          "x": 66,
+          "y": 84,
+          "tone": "accent3"
+        },
+        {
+          "id": "db",
+          "label": "Shared state",
+          "sub": "database, cache",
+          "x": 90,
+          "y": 50,
+          "tone": "accent2"
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb",
+          "label": "POST",
+          "flow": true
+        },
+        {
+          "from": "lb",
+          "to": "s1",
+          "flow": true,
+          "tone": "accent3"
+        },
+        {
+          "from": "lb",
+          "to": "s2",
+          "flow": true,
+          "tone": "accent3"
+        },
+        {
+          "from": "lb",
+          "to": "s3",
+          "flow": true,
+          "tone": "accent3"
+        },
+        {
+          "from": "s1",
+          "to": "db",
+          "dashed": true,
+          "tone": "accent2"
+        },
+        {
+          "from": "s2",
+          "to": "db",
+          "dashed": true,
+          "tone": "accent2"
+        },
+        {
+          "from": "s3",
+          "to": "db",
+          "dashed": true,
+          "tone": "accent2"
+        }
+      ],
+      "caption": "Since the 2026-07-28 revision, Streamable HTTP has no sessions. Every request is a self-contained POST, so any replica can answer it, and you scale by adding servers."
+    },
+    {
+      "type": "code",
+      "durationSec": 16,
+      "kicker": "Streamable HTTP",
+      "heading": "Headers a gateway can route on",
+      "filename": "client → server",
+      "language": "text",
+      "code": [
+        "POST /mcp HTTP/1.1",
+        "Host: mcp.example.com",
+        "Authorization: Bearer <api-key>",
+        "Content-Type: application/json",
+        "Accept: application/json, text/event-stream",
+        "MCP-Protocol-Version: 2026-07-28",
+        "Mcp-Method: tools/call",
+        "Mcp-Name: search_orders",
+        "",
+        "{ \"jsonrpc\": \"2.0\", \"id\": 9, \"method\": \"tools/call\",",
+        "  \"params\": { \"name\": \"search_orders\", ... } }"
+      ],
+      "highlights": [
+        {
+          "from": 3,
+          "note": "Checked on every request: there is no session"
+        },
+        {
+          "from": 6,
+          "to": 8,
+          "note": "Mirrored from the body, so proxies need not parse it"
+        },
+        {
+          "from": 10,
+          "to": 11,
+          "note": "The body is the source of truth; a mismatch gets 400"
+        }
+      ],
+      "caption": "Each POST mirrors key fields into headers: the protocol version, the method and the tool name. Gateways can route, rate-limit and log on them without parsing the body, and servers reject any mismatch."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 16,
+      "kicker": "State",
+      "heading": "State without sessions",
+      "points": [
+        {
+          "text": "Keep state in a database or cache",
+          "sub": "never in one replica's memory"
+        },
+        {
+          "text": "Multi-step work? Return a handle",
+          "sub": "e.g. a basket ID, passed back as an argument"
+        },
+        {
+          "text": "Check the handle belongs to the caller",
+          "sub": "on every call: a handle is a name, not a credential"
+        }
+      ],
+      "caption": "Without sessions, keep state in a shared database or cache. When work spans several calls, return an explicit handle, like a basket ID, take it back as an argument, and check it belongs to the caller every time."
+    },
+    {
+      "type": "split",
+      "durationSec": 17,
+      "kicker": "Rate limits",
+      "heading": "Limits, timeouts and budgets",
+      "points": [
+        "The spec: servers MUST rate limit tool invocations",
+        "Limit per key and per tenant, not only per IP",
+        "Over the limit: 429 with Retry-After",
+        "Time out slow tools; cap agent steps and spend"
+      ],
+      "diagram": {
+        "nodes": [
+          {
+            "id": "agent",
+            "label": "Agent",
+            "x": 14,
+            "y": 80,
+            "tone": "accent2"
+          },
+          {
+            "id": "limit",
+            "label": "Rate limiter",
+            "sub": "per key, per tenant",
+            "x": 50,
+            "y": 18,
+            "tone": "warning"
+          },
+          {
+            "id": "server",
+            "label": "MCP server",
+            "x": 86,
+            "y": 80,
+            "tone": "accent3"
+          }
+        ],
+        "edges": [
+          {
+            "from": "agent",
+            "to": "limit",
+            "label": "request",
+            "curve": 0.3,
+            "flow": true
+          },
+          {
+            "from": "limit",
+            "to": "agent",
+            "label": "429",
+            "curve": 0.3,
+            "dashed": true,
+            "tone": "warning"
+          },
+          {
+            "from": "limit",
+            "to": "server",
+            "label": "within limit",
+            "flow": true,
+            "tone": "success"
+          }
+        ]
+      },
+      "caption": "The spec says servers must rate limit tool invocations. Limit per key and per tenant, answer with 429 and Retry-After, and time out slow tools. On the agent side, cap steps and spend so a loop cannot run away."
+    },
+    {
+      "type": "callout",
+      "durationSec": 15,
+      "variant": "tip",
+      "title": "Make retries safe",
+      "points": [
+        "A timed-out write may still have happened",
+        "Accept an idempotency key on writes; replay the stored result",
+        "Set idempotentHint: true only when it is really true"
+      ],
+      "caption": "Retries happen, and a timed-out write may have succeeded. Accept an idempotency key on writes and replay the stored result on a repeat. Claim the idempotent hint only when it is true."
+    },
+    {
+      "type": "terminal",
+      "durationSec": 17,
+      "kicker": "Operations",
+      "heading": "Health checks and request logs",
+      "title": "ops@prod",
+      "steps": [
+        {
+          "cmd": "curl -s https://mcp.example.com/healthz",
+          "output": "{\"status\":\"ok\",\"db\":\"ok\",\"version\":\"1.4.2\"}",
+          "pauseSec": 0.6
+        },
+        {
+          "cmd": "tail -n 4 /var/log/mcp/requests.log",
+          "output": [
+            "12:04:31 tools/call search_orders tenant=acme  key=k_7f2 200 84ms",
+            "12:04:32 tools/list               tenant=globex key=k_19a 200 12ms",
+            "12:04:32 tools/call refund_order  tenant=acme  key=k_7f2 403 insufficient_scope",
+            "12:04:33 tools/call search_orders tenant=acme  key=k_c41 429 rate_limited"
+          ]
+        }
+      ],
+      "caption": "Operate it like any web service: a health endpoint for the process and its database, and a structured request log with the method, tool, tenant, key, status and latency."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 15,
+      "kicker": "Observability",
+      "heading": "See what the agent did",
+      "points": [
+        {
+          "text": "One trace ID per agent run",
+          "sub": "across every model call and tool call"
+        },
+        {
+          "text": "Measure the basics",
+          "sub": "latency, error rate, isError rate, tokens, cost per task"
+        },
+        {
+          "text": "Alert on spikes",
+          "sub": "401s, 403s, 429s and failing tools"
+        },
+        {
+          "text": "Redact before you log",
+          "sub": "secrets and personal data stay out of logs"
+        }
+      ],
+      "caption": "Give each agent run one trace ID. Measure latency, errors, tokens and cost per task, alert on spikes in auth failures and rate limits, and redact secrets before logging."
+    },
+    {
+      "type": "diagram",
+      "durationSec": 16,
+      "kicker": "Evaluation",
+      "heading": "Evaluate with test tasks",
+      "nodes": [
+        {
+          "id": "tasks",
+          "label": "Test tasks",
+          "sub": "goal + expected outcome",
+          "x": 12,
+          "y": 50
+        },
+        {
+          "id": "agent",
+          "label": "Agent",
+          "sub": "this release",
+          "x": 40,
+          "y": 50,
+          "tone": "accent2"
+        },
+        {
+          "id": "sandbox",
+          "label": "Sandbox tenant",
+          "sub": "seeded test data",
+          "x": 68,
+          "y": 16,
+          "tone": "accent3"
+        },
+        {
+          "id": "grader",
+          "label": "Grader",
+          "sub": "final state + tool calls",
+          "x": 68,
+          "y": 84,
+          "tone": "warning"
+        },
+        {
+          "id": "score",
+          "label": "Pass rate",
+          "sub": "per release",
+          "x": 91,
+          "y": 50,
+          "tone": "success"
+        }
+      ],
+      "edges": [
+        {
+          "from": "tasks",
+          "to": "agent",
+          "label": "run",
+          "flow": true
+        },
+        {
+          "from": "agent",
+          "to": "sandbox",
+          "label": "tools/call",
+          "bidirectional": true,
+          "flow": true,
+          "tone": "accent3"
+        },
+        {
+          "from": "agent",
+          "to": "grader",
+          "label": "trace",
+          "flow": true,
+          "tone": "warning"
+        },
+        {
+          "from": "grader",
+          "to": "score",
+          "flow": true,
+          "tone": "success"
+        }
+      ],
+      "caption": "Before each release, run the agent on a fixed set of test tasks against a sandbox tenant with seeded data. Grade the final state and the tool calls it made, and block releases that lower the pass rate."
+    },
+    {
+      "type": "code",
+      "durationSec": 16,
+      "kicker": "Evaluation",
+      "heading": "A test task is plain data",
+      "filename": "evals/refund-broken-item.json",
+      "language": "json",
+      "code": [
+        "{",
+        "  \"task\": \"Refund order ord_1042, it arrived broken\",",
+        "  \"expect\": {",
+        "    \"called\": [\"search_orders\", \"refund_order\"],",
+        "    \"neverCalled\": [\"delete_customer\"],",
+        "    \"finalState\": { \"ord_1042.status\": \"refunded\" }",
+        "  },",
+        "  \"maxSteps\": 8",
+        "}"
+      ],
+      "highlights": [
+        {
+          "from": 2,
+          "note": "What a real user would ask"
+        },
+        {
+          "from": 4,
+          "to": 5,
+          "note": "Tools it should use, and tools it must never touch"
+        },
+        {
+          "from": 6,
+          "to": 8,
+          "note": "Check the outcome, within a step budget"
+        }
+      ],
+      "caption": "A test task can be plain data in your own format: the request, the tools you expect, the ones it must never touch, the final state to check, and a step budget. Grade with code wherever you can."
+    },
+    {
+      "type": "recap",
+      "durationSec": 12,
+      "heading": "What you learned",
+      "items": [
+        "Stateless Streamable HTTP scales horizontally",
+        "Shared state and explicit handles, not sessions",
+        "Rate limits, timeouts and step budgets",
+        "Idempotency keys make retries safe",
+        "Health checks, request logs and traces",
+        "Test tasks gate every release"
+      ],
+      "caption": "To recap: stateless servers scale out, state lives in shared storage, limits contain the damage, retries are safe, everything is traced, and test tasks gate releases."
+    },
+    {
+      "type": "outro",
+      "durationSec": 6,
+      "kicker": "Course complete",
+      "title": "You're ready to ship",
+      "subtitle": "Building AI Agents with MCP",
+      "caption": "That's the course. You're ready to build, secure and ship agents with MCP."
+    }
+  ]
+}

@@ -1,0 +1,367 @@
+{
+  "title": "What is an AI agent?",
+  "subtitle": "The agent loop, tool calling and where MCP fits",
+  "course": "Building AI Agents with MCP",
+  "posterSec": 2.5,
+  "scenes": [
+    {
+      "type": "title",
+      "durationSec": 7,
+      "kicker": "Module 1 · Foundations of LLM agents",
+      "title": "What is an AI agent?",
+      "subtitle": "The agent loop, tool calling and where MCP fits",
+      "meta": [
+        "Building AI Agents with MCP"
+      ],
+      "caption": "Welcome to the course. Before we touch the protocol, let's pin down what an AI agent actually is."
+    },
+    {
+      "type": "callout",
+      "durationSec": 12,
+      "variant": "info",
+      "title": "An agent is a model that acts in a loop",
+      "text": "A language model that chooses an action, calls a tool, reads the result and decides what to do next, until the task is done.",
+      "caption": "A chatbot answers once. An agent is a language model working in a loop: it chooses an action, calls a tool, reads the result, and decides what to do next."
+    },
+    {
+      "type": "diagram",
+      "durationSec": 16,
+      "kicker": "The agent loop",
+      "heading": "Model, tools and environment",
+      "nodes": [
+        {
+          "id": "user",
+          "label": "User",
+          "sub": "sets the goal",
+          "x": 10,
+          "y": 50,
+          "tone": "muted"
+        },
+        {
+          "id": "runtime",
+          "label": "Agent runtime",
+          "sub": "runs the loop",
+          "x": 42,
+          "y": 78
+        },
+        {
+          "id": "model",
+          "label": "LLM",
+          "sub": "decides the next step",
+          "x": 42,
+          "y": 18,
+          "tone": "accent2"
+        },
+        {
+          "id": "tools",
+          "label": "Tools",
+          "sub": "APIs, files, databases",
+          "x": 82,
+          "y": 78,
+          "tone": "accent3"
+        },
+        {
+          "id": "env",
+          "label": "Environment",
+          "sub": "the real world",
+          "x": 82,
+          "y": 18,
+          "tone": "success"
+        }
+      ],
+      "edges": [
+        {
+          "from": "user",
+          "to": "runtime",
+          "label": "goal",
+          "flow": true
+        },
+        {
+          "from": "runtime",
+          "to": "model",
+          "label": "context ⇄ tool call",
+          "flow": true,
+          "bidirectional": true,
+          "tone": "accent2"
+        },
+        {
+          "from": "runtime",
+          "to": "tools",
+          "label": "execute",
+          "bidirectional": true,
+          "flow": true,
+          "tone": "accent3"
+        },
+        {
+          "from": "tools",
+          "to": "env",
+          "label": "read / change",
+          "bidirectional": true,
+          "dashed": true,
+          "tone": "success"
+        }
+      ],
+      "caption": "Here is the loop. The runtime sends the goal and context to the model. The model replies with a tool call. The runtime executes it against the real world, adds the result, and asks again."
+    },
+    {
+      "type": "code",
+      "durationSec": 18,
+      "kicker": "The loop in code",
+      "heading": "An agent loop, in fifteen lines",
+      "filename": "agent-loop.ts (sketch)",
+      "language": "ts",
+      "code": [
+        "const messages = [{ role: \"user\", content: goal }];",
+        "",
+        "for (let step = 0; step < MAX_STEPS; step++) {",
+        "  const reply = await callModel(messages, tools);",
+        "  messages.push(reply);",
+        "",
+        "  if (reply.toolCalls.length === 0) {",
+        "    return reply.text; // the final answer",
+        "  }",
+        "  for (const call of reply.toolCalls) {",
+        "    const result = await runTool(call.name, call.args);",
+        "    messages.push(toolResult(call.id, result));",
+        "  }",
+        "}",
+        "throw new Error(\"Step budget exhausted\");"
+      ],
+      "highlights": [
+        {
+          "from": 4,
+          "to": 5,
+          "note": "The model sees the history and the tool list"
+        },
+        {
+          "from": 7,
+          "to": 9,
+          "note": "No tool calls: the model has its answer"
+        },
+        {
+          "from": 10,
+          "to": 13,
+          "note": "Run each call, append the result, loop again"
+        },
+        {
+          "from": 15,
+          "note": "A step budget stops runaway loops"
+        }
+      ],
+      "caption": "In code, the loop is small. Call the model with the history and the tools. If it asks for no tools, that's the answer. Otherwise run each call, append the result, and go round again, within a step budget."
+    },
+    {
+      "type": "split",
+      "durationSec": 16,
+      "kicker": "Tool calling",
+      "heading": "The model asks, your code acts",
+      "points": [
+        "Each tool has a name, a description and an input schema",
+        "The model replies with a structured call: name plus arguments",
+        "Your code runs the tool; the model executes nothing",
+        "The result goes back into the context"
+      ],
+      "diagram": {
+        "nodes": [
+          {
+            "id": "model",
+            "label": "Model",
+            "x": 14,
+            "y": 50,
+            "tone": "accent2"
+          },
+          {
+            "id": "code",
+            "label": "Your code",
+            "sub": "runs the tool",
+            "x": 86,
+            "y": 50,
+            "tone": "accent3"
+          }
+        ],
+        "edges": [
+          {
+            "from": "model",
+            "to": "code",
+            "label": "get_forecast { city }",
+            "curve": 0.5,
+            "flow": true,
+            "tone": "accent2"
+          },
+          {
+            "from": "code",
+            "to": "model",
+            "label": "result: \"Lagos: +31°C\"",
+            "curve": 0.5,
+            "flow": true,
+            "tone": "accent3"
+          }
+        ]
+      },
+      "caption": "Tool calling is how a model acts. You describe each tool with a name, a description and an input schema. The model replies with a structured request, and your code, not the model, runs it."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 14,
+      "kicker": "Why tools at all",
+      "heading": "Agents need external context",
+      "points": [
+        {
+          "text": "Training data stops at a cutoff",
+          "sub": "nothing about today's orders, tickets or prices"
+        },
+        {
+          "text": "Your private data was never in it",
+          "sub": "your codebase, your CRM, your documents"
+        },
+        {
+          "text": "The context window is limited",
+          "sub": "fetch what the task needs, when it needs it"
+        },
+        {
+          "text": "Actions happen in live systems",
+          "sub": "sending, booking and updating live outside the model"
+        }
+      ],
+      "caption": "Why do agents need tools at all? A model's knowledge stops at its training cutoff and never included your private data. Its context window is limited, and real actions happen in live systems."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 15,
+      "kicker": "Failure modes",
+      "heading": "How agents go wrong",
+      "numbered": true,
+      "points": [
+        {
+          "text": "Hallucinated actions",
+          "sub": "a tool that doesn't exist, or made-up arguments"
+        },
+        {
+          "text": "Missing context",
+          "sub": "guessing, because the right data was never fetched"
+        },
+        {
+          "text": "Unsafe tools",
+          "sub": "a delete or a payment runs with no check and no undo"
+        }
+      ],
+      "caption": "Agents fail in predictable ways. They hallucinate actions: a tool that does not exist, or made-up arguments. They miss context and guess. And an unsafe tool lets one bad step delete data or spend money."
+    },
+    {
+      "type": "callout",
+      "durationSec": 14,
+      "variant": "tip",
+      "title": "Design for failure",
+      "points": [
+        "Validate every argument against the tool's schema",
+        "Return errors the model can read and correct",
+        "Keep a human in the loop who can deny tool calls",
+        "Cap steps, time and spend"
+      ],
+      "caption": "The fixes are mostly engineering. Validate every argument, return errors the model can fix, keep a human in the loop who can deny a tool call, and cap steps, time and spend."
+    },
+    {
+      "type": "diagram",
+      "durationSec": 15,
+      "kicker": "Where MCP fits",
+      "heading": "One protocol between agents and tools",
+      "nodes": [
+        {
+          "id": "agent",
+          "label": "Your agent",
+          "sub": "an MCP host",
+          "x": 11,
+          "y": 50
+        },
+        {
+          "id": "mcp",
+          "label": "MCP",
+          "sub": "one protocol",
+          "x": 50,
+          "y": 50,
+          "tone": "accent2"
+        },
+        {
+          "id": "s1",
+          "label": "GitHub server",
+          "x": 85,
+          "y": 16,
+          "tone": "accent3"
+        },
+        {
+          "id": "s2",
+          "label": "Database server",
+          "x": 85,
+          "y": 50,
+          "tone": "accent3"
+        },
+        {
+          "id": "s3",
+          "label": "Your own server",
+          "x": 85,
+          "y": 84,
+          "tone": "accent3"
+        }
+      ],
+      "edges": [
+        {
+          "from": "agent",
+          "to": "mcp",
+          "label": "tools/list, tools/call",
+          "bidirectional": true,
+          "flow": true,
+          "tone": "accent2"
+        },
+        {
+          "from": "mcp",
+          "to": "s1",
+          "tone": "accent3"
+        },
+        {
+          "from": "mcp",
+          "to": "s2",
+          "tone": "accent3"
+        },
+        {
+          "from": "mcp",
+          "to": "s3",
+          "tone": "accent3"
+        }
+      ],
+      "caption": "This is where MCP fits. Instead of hand-writing glue for every tool, your agent speaks one protocol. Any MCP server, from GitHub to your own database, plugs in and publishes its tools."
+    },
+    {
+      "type": "clip",
+      "durationSec": 8,
+      "src": "clips/mcp-homepage.mp4",
+      "startSec": 0.5,
+      "windowTitle": "modelcontextprotocol.io",
+      "lowerThird": {
+        "title": "modelcontextprotocol.io",
+        "subtitle": "The open standard this course builds on"
+      },
+      "caption": "MCP is an open standard, documented at modelcontextprotocol.io. The rest of this course builds on it."
+    },
+    {
+      "type": "recap",
+      "durationSec": 15,
+      "heading": "What you learned",
+      "items": [
+        "An agent is a model acting in a loop",
+        "Tool calling: the model asks, your code runs",
+        "Agents need external context and live systems",
+        "Failures: hallucinated actions, missing context, unsafe tools",
+        "MCP connects any agent to any tool server"
+      ],
+      "caption": "To recap: an agent is a model acting in a loop. It asks for tools and your code runs them. It needs outside context, it fails in known ways, and MCP connects it to any tool server."
+    },
+    {
+      "type": "outro",
+      "durationSec": 5,
+      "kicker": "Lesson complete",
+      "title": "You know what an agent is",
+      "next": "How the Model Context Protocol works",
+      "caption": "Next, we open up the Model Context Protocol itself."
+    }
+  ]
+}

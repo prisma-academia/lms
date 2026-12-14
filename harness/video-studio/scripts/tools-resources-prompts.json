@@ -1,0 +1,324 @@
+{
+  "title": "Designing tools, resources and prompts",
+  "subtitle": "Interfaces a model can use well",
+  "course": "Building AI Agents with MCP",
+  "posterSec": 2.5,
+  "scenes": [
+    {
+      "type": "title",
+      "durationSec": 7,
+      "kicker": "Module 4 · Tools, resources and prompts",
+      "title": "Designing tools, resources and prompts",
+      "subtitle": "Interfaces a model can use well",
+      "meta": [
+        "Building AI Agents with MCP"
+      ],
+      "caption": "Your server works. Now let's design its tools, resources and prompts so that a model uses them correctly."
+    },
+    {
+      "type": "callout",
+      "durationSec": 12,
+      "variant": "info",
+      "title": "The model only sees what you write",
+      "text": "Names, descriptions and schemas are the whole interface. The model reads them to decide what to call, and how.",
+      "caption": "The model never sees your code. It sees names, descriptions and schemas, and decides from those alone. That text is your interface, so design it with care."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 17,
+      "kicker": "Tools",
+      "heading": "Names and descriptions",
+      "points": [
+        {
+          "text": "Verb plus object: search_orders, refund_order",
+          "sub": "1-128 characters: letters, digits, _ - and ."
+        },
+        {
+          "text": "Say when to use it, and when not to",
+          "sub": "the model reads this to choose between tools"
+        },
+        {
+          "text": "Describe what comes back",
+          "sub": "fields, units, limits and ordering"
+        },
+        {
+          "text": "One job per tool",
+          "sub": "focused tools beat one tool with a mode flag"
+        }
+      ],
+      "caption": "Name tools with a verb and an object. The spec suggests up to 128 characters: letters, digits, underscores, hyphens and dots. Say when to use the tool and what it returns, and give each tool one job."
+    },
+    {
+      "type": "code",
+      "durationSec": 21,
+      "kicker": "A well-designed tool",
+      "heading": "search_orders, as tools/list shows it",
+      "filename": "tools/list → one tool",
+      "language": "json",
+      "code": [
+        "{",
+        "  \"name\": \"search_orders\",",
+        "  \"title\": \"Search orders\",",
+        "  \"description\": \"Find a customer's orders, newest first (max 20)\",",
+        "  \"inputSchema\": {",
+        "    \"type\": \"object\",",
+        "    \"properties\": {",
+        "      \"customerId\": { \"type\": \"string\",",
+        "        \"description\": \"Customer ID, e.g. cus_123\" },",
+        "      \"status\": { \"type\": \"string\",",
+        "        \"enum\": [\"open\", \"shipped\", \"refunded\"] }",
+        "    },",
+        "    \"required\": [\"customerId\"],",
+        "    \"additionalProperties\": false",
+        "  },",
+        "  \"annotations\": {",
+        "    \"readOnlyHint\": true,",
+        "    \"openWorldHint\": false",
+        "  }",
+        "}"
+      ],
+      "highlights": [
+        {
+          "from": 2,
+          "to": 4,
+          "note": "Verb-object name, a title for people, a description that says what comes back"
+        },
+        {
+          "from": 8,
+          "to": 11,
+          "note": "Describe every field; an enum beats free text"
+        },
+        {
+          "from": 13,
+          "to": 14,
+          "note": "Required fields, and nothing extra accepted"
+        },
+        {
+          "from": 16,
+          "to": 19,
+          "note": "Hints: it only reads, and stays inside your system"
+        }
+      ],
+      "caption": "Here is a well-designed tool. A clear name and title, a description of what it returns, every input described, an enum instead of free text, required fields, no extras, and annotations saying it only reads."
+    },
+    {
+      "type": "bullets",
+      "durationSec": 16,
+      "kicker": "Annotations",
+      "heading": "Hints about behaviour, not guarantees",
+      "points": [
+        {
+          "text": "readOnlyHint · default false",
+          "sub": "true: the tool does not modify its environment"
+        },
+        {
+          "text": "destructiveHint · default true",
+          "sub": "false: a write that only adds, never destroys"
+        },
+        {
+          "text": "idempotentHint · default false",
+          "sub": "true: repeating a call has no further effect"
+        },
+        {
+          "text": "openWorldHint · default true",
+          "sub": "true: reaches external systems, such as the web"
+        }
+      ],
+      "caption": "Annotations describe behaviour: read-only, destructive, idempotent and open world. Mind the defaults: a tool is assumed to write, destructively, to the outside world. And clients treat hints from untrusted servers as untrusted."
+    },
+    {
+      "type": "callout",
+      "durationSec": 14,
+      "variant": "tip",
+      "title": "Errors the model can fix",
+      "points": [
+        "Bad input or a business rule: return a result with isError: true",
+        "Say what to change: \"date must be in the future\"",
+        "JSON-RPC errors are for unknown tools and malformed requests"
+      ],
+      "caption": "When a call fails, return a tool result with isError set to true and a message the model can act on, like 'date must be in the future'. Protocol errors are for unknown tools and malformed requests."
+    },
+    {
+      "type": "split",
+      "durationSec": 17,
+      "kicker": "Resources",
+      "heading": "Resource or tool?",
+      "points": [
+        "Resource: data with a URI, loaded by the application",
+        "e.g. a database schema, a policy document, a file",
+        "Tool: an action, or a query the model runs mid-task",
+        "If the model must choose it on its own, make it a tool"
+      ],
+      "diagram": {
+        "nodes": [
+          {
+            "id": "app",
+            "label": "Application",
+            "sub": "picks context",
+            "x": 20,
+            "y": 22
+          },
+          {
+            "id": "model",
+            "label": "Model",
+            "sub": "picks actions",
+            "x": 20,
+            "y": 78,
+            "tone": "accent2"
+          },
+          {
+            "id": "res",
+            "label": "Resource",
+            "sub": "by URI",
+            "x": 80,
+            "y": 22,
+            "tone": "accent3"
+          },
+          {
+            "id": "tool",
+            "label": "Tool",
+            "sub": "by name",
+            "x": 80,
+            "y": 78,
+            "tone": "accent2"
+          }
+        ],
+        "edges": [
+          {
+            "from": "app",
+            "to": "res",
+            "label": "resources/read",
+            "flow": true,
+            "tone": "accent3"
+          },
+          {
+            "from": "model",
+            "to": "tool",
+            "label": "tools/call",
+            "flow": true,
+            "tone": "accent2"
+          }
+        ]
+      },
+      "caption": "Resources are data with a URI that the application chooses to load, like a schema or a policy. Tools are actions, or queries the model decides to run. If the model must choose it on its own, make it a tool."
+    },
+    {
+      "type": "diagram",
+      "durationSec": 15,
+      "kicker": "Prompts",
+      "heading": "Prompts are reusable workflows",
+      "nodes": [
+        {
+          "id": "user",
+          "label": "User",
+          "sub": "types /triage_ticket",
+          "x": 11,
+          "y": 50,
+          "tone": "muted"
+        },
+        {
+          "id": "host",
+          "label": "Host",
+          "sub": "fills the arguments",
+          "x": 42,
+          "y": 50
+        },
+        {
+          "id": "server",
+          "label": "MCP server",
+          "sub": "returns messages",
+          "x": 82,
+          "y": 18,
+          "tone": "accent3"
+        },
+        {
+          "id": "model",
+          "label": "Model",
+          "sub": "follows the workflow",
+          "x": 82,
+          "y": 82,
+          "tone": "accent2"
+        }
+      ],
+      "edges": [
+        {
+          "from": "user",
+          "to": "host",
+          "label": "picks",
+          "flow": true
+        },
+        {
+          "from": "host",
+          "to": "server",
+          "label": "prompts/get",
+          "bidirectional": true,
+          "flow": true,
+          "tone": "accent3"
+        },
+        {
+          "from": "host",
+          "to": "model",
+          "label": "messages",
+          "flow": true,
+          "tone": "accent2"
+        }
+      ],
+      "caption": "Prompts are workflows the user chooses, often as slash commands. The host calls prompts/get with the arguments, and the server returns ready-made messages that start the model on a known procedure."
+    },
+    {
+      "type": "code",
+      "durationSec": 14,
+      "kicker": "Prompts",
+      "heading": "A prompt in prompts/list",
+      "filename": "prompts/list → one prompt",
+      "language": "json",
+      "reveal": "type",
+      "code": [
+        "{",
+        "  \"name\": \"triage_ticket\",",
+        "  \"title\": \"Triage a support ticket\",",
+        "  \"description\": \"Classify, find the order, draft a reply\",",
+        "  \"arguments\": [",
+        "    { \"name\": \"ticketId\", \"required\": true,",
+        "      \"description\": \"The ticket to triage\" }",
+        "  ]",
+        "}"
+      ],
+      "highlights": [
+        {
+          "from": 2,
+          "to": 4,
+          "note": "The title and description appear in the host's menu"
+        },
+        {
+          "from": 5,
+          "to": 8,
+          "note": "Arguments the user fills in; values are strings"
+        }
+      ],
+      "caption": "A prompt has a name, a title for the menu, a description and its arguments. The messages it returns can walk the model through which tools and resources to use, step by step."
+    },
+    {
+      "type": "recap",
+      "durationSec": 12,
+      "heading": "What you learned",
+      "items": [
+        "Names, descriptions and schemas are the interface",
+        "Describe every input; use enums and required",
+        "Annotations are hints; mind the defaults",
+        "Return fixable errors with isError",
+        "Resources: data by URI. Tools: actions",
+        "Prompts: user-picked, reusable workflows"
+      ],
+      "caption": "To recap: your text is the interface, so describe every input. Annotations are hints. Return errors the model can fix. Resources hold data, tools take actions, and prompts package workflows."
+    },
+    {
+      "type": "outro",
+      "durationSec": 5,
+      "kicker": "Lesson complete",
+      "title": "Your server is easy to use well",
+      "next": "Securing MCP servers",
+      "caption": "Next, we make sure it is hard to misuse: securing MCP servers."
+    }
+  ]
+}

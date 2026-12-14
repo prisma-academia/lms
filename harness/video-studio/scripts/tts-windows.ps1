@@ -51,6 +51,7 @@ $byteRate = $SampleRate * 2
 function Get-SpokenText([string]$text) {
   $t = $text -replace '\btools/list\b', 'tools list' -replace '\btools/call\b', 'tools call' -replace '\bresources/read\b', 'resources read' -replace '\bprompts/get\b', 'prompts get'
   $t = $t -replace '_meta', 'meta' -replace '\bJSON-RPC\b', 'JSON RPC' -replace '\bstdio\b', 'standard I O' -replace '\bstdout\b', 'standard out' -replace '\bSSE\b', 'S S E'
+  $t = $t -replace '\b2026-07-28\b', 'July 28th, 2026' -replace '\bOAuth\b', 'O Auth' -replace '\bPKCE\b', 'P K C E' -replace '\bisError\b', 'is error' -replace '\bLLM\b', 'L L M'
   return $t
 }
 
